@@ -106,6 +106,13 @@ from the study chooses an offer or a price in the app.
 - Overnight ranks the proposed quantities using up to 14 historical nights and a 20% fill
   assumption.
 
+## Contributing
+
+This repository is a filtered mirror: development happens in a private repository that also
+holds the author's own trade research, and each change is published here automatically once it
+passes the checks under Develop. Issues are welcome. A pull request is read and, if taken, applied there
+and arrives here with the next sync, so it is closed rather than merged.
+
 ## Licence and credits
 
 The code is under the [MIT licence](LICENSE). Prices come from the OSRS Wiki real-time prices
