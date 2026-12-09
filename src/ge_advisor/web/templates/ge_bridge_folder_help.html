@@ -1,0 +1,21 @@
+{#- Where GE Bridge keeps its files (the plugin's README: ~/.runelite/plugin-data/ge-bridge), one copy
+    button per system. Needs _public.css. Windows leads unless the browser says it runs elsewhere. -#}
+<div class="folder-paths">
+  <div class="os" data-os="windows"><b>Windows</b><button type="button" class="cp path" data-copy="%USERPROFILE%\.runelite\plugin-data\ge-bridge" data-copy-label="Folder path"><span>%USERPROFILE%\.runelite\plugin-data\ge-bridge</span><i aria-hidden="true"></i></button><p class="small muted">Paste it into the picker’s address bar and press Enter.</p></div>
+  <details class="os-other"><summary>Other systems</summary>
+    <div class="os" data-os="mac"><b>macOS</b><button type="button" class="cp path" data-copy="~/.runelite/plugin-data/ge-bridge" data-copy-label="Folder path"><span>~/.runelite/plugin-data/ge-bridge</span><i aria-hidden="true"></i></button><p class="small muted">In the picker, press <kbd>⌘</kbd> <kbd>Shift</kbd> <kbd>G</kbd>, paste it, press Return, then click Open.</p></div>
+    <div class="os" data-os="linux"><b>Linux</b><button type="button" class="cp path" data-copy="~/.runelite/plugin-data/ge-bridge" data-copy-label="Folder path"><span>~/.runelite/plugin-data/ge-bridge</span><i aria-hidden="true"></i></button><p class="small muted">In the picker, press <kbd>Ctrl</kbd> <kbd>L</kbd>, paste it and press Enter.</p></div>
+  </details>
+  <p class="small muted">No ge-bridge folder there? Turn GE Bridge on in RuneLite and log in to the game once.</p>
+</div>
+<script>
+  (() => {
+    const box = document.currentScript.previousElementSibling;
+    const p = (navigator.userAgentData?.platform || navigator.platform || '').toLowerCase();
+    const mine = p.includes('mac') ? 'mac' : p.includes('linux') ? 'linux' : null;
+    if (!mine) return;
+    const other = box.querySelector('.os-other');
+    box.prepend(box.querySelector(`[data-os="${mine}"]`));
+    other.append(box.querySelector('[data-os="windows"]'));
+  })();
+</script>

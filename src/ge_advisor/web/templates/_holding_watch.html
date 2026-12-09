@@ -1,0 +1,31 @@
+{% macro keep_checkbox(row) -%}
+<label class="keep-toggle"><input type="checkbox" data-hold-url="/holdings/{{ row.item_id }}/hold" aria-label="Keep {{ row.name }} for later">Keep for later</label>
+{%- endmacro %}
+
+{#- With `trades` (web/last_trades.py) and `now`, each item's last trades follow its name. -#}
+{% macro watch_group(plans, ready, trades=none, now=none, positions=false, query=none) -%}
+{%- from "_macros.html" import last_trade %}
+{%- set rows = plans|selectattr('review', 'equalto', ready)|list %}
+{%- if rows %}
+<section class="holding-watches" id="{{ 'holding-reviews' if ready else 'kept-for-later' }}">
+  <h3>{{ 'Ready to review' if ready else 'Kept for later' }}</h3>
+  {%- if not ready %}<p class="small muted">Sell reminders are paused. A sustained rise in recent buyer prices brings an item back for review.</p>{% endif %}
+  <ul>
+    {%- for r in rows %}
+    <li id="watch-{{ r.item_id }}"{% if ready %} data-next="review"{% endif %}>
+      <span class="c-item"><a class="name" href="{{ item_href(r.item_id, '/positions#watch-' ~ r.item_id) if positions else flip_item_href(r.item_id, query, 'watch-' ~ r.item_id) }}">{{ r.name }}</a>{% if r.qty %} <span class="small muted">× {{ r.qty|gp }}{{ ' in bank' if r.location == 'bank' }}</span>{% endif %}</span>
+      {%- if r.location %}{% set t = trades.get(r.item_id) if trades is not none else none %}
+      <span class="small muted watch-prices">{% if r.break_even is not none %}<span title="The price that gets your cost back after the 2% tax">break-even {{ r.break_even|gp }}</span>{% else %}cost unknown{% endif %} · <span title="The 15-min price: 1 gp under the median instant-buy of the last 15 minutes">{% if r.market_15m is not none %}market {{ r.market_15m|gp }}{% elif t and t.high is not none %}last buy {{ t.high|gp }}, {{ (now - t.high_time)|ago }} ago{% else %}no trades lately{% endif %}</span></span>
+      {%- endif %}
+      {%- if trades is not none %}{{ last_trade(r.item_id, trades, now) }}{% endif %}
+      {%- if ready %}<span class="act"><span class="act-t">Review price rise</span><span class="review-evidence">{{ r.reference_gp|gp }} → {{ r.current_gp|gp }} GP each</span></span>{% endif %}
+      <span class="watch-actions">
+        {%- if ready %}{{ keep_checkbox(r) }}{% endif %}
+        <button type="button" class="linkish" aria-label="Resume selling {{ r.name }}" hx-post="/holdings/{{ r.item_id }}/release">Resume selling</button>
+      </span>
+    </li>
+    {%- endfor %}
+  </ul>
+</section>
+{%- endif %}
+{%- endmacro %}

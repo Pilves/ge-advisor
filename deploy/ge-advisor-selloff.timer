@@ -1,0 +1,9 @@
+[Unit]
+Description=Seal the next half-hour GE outlook before its forecast window opens
+
+[Timer]
+OnCalendar=*-*-* *:28,58:00 UTC
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

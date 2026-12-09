@@ -1,0 +1,58 @@
+services:
+  ge-advisor:
+    image: ${GE_ADVISOR_IMAGE:-osrs-flipper-ge-advisor:latest}
+    build: .
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    ports:
+      - "127.0.0.1:8710:8710"
+    environment:
+      GE_USER_AGENT: ${GE_USER_AGENT:?describe your deployment and give a contact, as the Wiki API asks}
+      # The published ranker is off since DECISIONS 197 (program 4's rule); to bring it back on both
+      # services, set GE_ML_LIVE_DIR: /ml-live here and below (DECISIONS 185, 188). The mount stays.
+    volumes:
+      - ge-data:/data
+      - ${GE_ML_LIVE_HOST_DIR:-./ml-live}:/ml-live:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8710/healthz', timeout=5)"]
+      interval: 1m
+      timeout: 10s
+      retries: 3
+      start_period: 5m
+
+  ge-public:
+    image: ${GE_ADVISOR_IMAGE:-osrs-flipper-ge-advisor:latest}
+    command: ["/app/.venv/bin/python", "-m", "ge_advisor", "public"]
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    depends_on:
+      ge-advisor:
+        condition: service_started
+    ports:
+      - "127.0.0.1:8711:8711"
+    environment:
+      GE_PORT: "8711"
+      GE_PUBLIC_ORIGIN: ${GE_PUBLIC_ORIGIN:-https://flipping.example}
+      # Written by the gateway on every request (deploy/Caddyfile.example); see DECISIONS 174.
+      GE_CLIENT_ADDRESS_HEADER: X-GE-Client
+    volumes:
+      - ge-data:/data
+      - ${GE_ML_LIVE_HOST_DIR:-./ml-live}:/ml-live:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8711/healthz', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 1m
+
+volumes:
+  ge-data:
+    name: ${GE_DATA_VOLUME:-osrs-flipper_ge-data}

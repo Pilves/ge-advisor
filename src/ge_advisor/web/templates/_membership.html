@@ -1,0 +1,38 @@
+<section class="panel" id="membership" aria-labelledby="membership-h">
+  <div class="ph"><h2 id="membership-h">Membership</h2>{% if renewal %}<p class="sum">{{ renewal.plan.bonds }} bond{{ '' if renewal.plan.bonds == 1 else 's' }} · {{ renewal.days }} days</p>{% endif %}</div>
+  <div class="panel-body">
+  {% if membership_error %}<p class="banner err" role="alert">{{ membership_error }}</p>{% endif %}
+  {% if renewal %}
+    <p><strong>{% if renewal.missing %}Buy {{ renewal.missing }} more bond{{ '' if renewal.missing == 1 else 's' }}{% if renewal.due %} for renewal{% else %} when membership expires{% endif %}{% else %}Your renewal bonds are ready{% endif %}.</strong>
+    {% if renewal.due %}Renewal due{% else %}Membership expires{% endif %} <time datetime="{{ expiry }}">{{ expiry.strftime('%-d %B %Y') }}</time>.</p>
+    <dl class="facts">
+      <div><dt>Bonds on hand</dt><dd>{{ renewal.held }}</dd></div>
+      <div><dt>Recorded cost toward bundle</dt><dd>{{ renewal.spent|gp }} gp</dd></div>
+      {% if renewal.missing %}<div><dt>Still to buy · estimate</dt><dd>{{ ((renewal.price * renewal.missing)|gp ~ ' gp') if renewal.price is not none else 'Awaiting price' }}</dd></div>{% endif %}
+      <div><dt>{{ 'Estimated' if renewal.unpriced else 'Paid' }} bundle cost</dt><dd>{{ (renewal.total|gp ~ ' gp') if renewal.total is not none else 'Awaiting price' }}</dd></div>
+      <div><dt>Renewal cost per day</dt><dd>{{ ('≈ ' ~ renewal.daily|gp ~ ' gp') if renewal.daily is not none else 'Awaiting price' }}</dd></div>
+    </dl>
+    {% if renewal.unpriced %}<p class="note">The estimate uses the latest instant-buy price for each bond still to buy or without a recorded cost. Prices older than 15 minutes are left out.</p>{% endif %}
+    {% if renewal.plan.renewals %}{% set last = renewal.plan.renewals[-1] %}<p class="note">Last recorded renewal cost {{ last.cost|gp }} gp. It covers {{ last.start|when }} to {{ last.end|when }}.</p>{% endif %}
+    <p class="note">For trading history through {{ renewal.plan.estimate.end|when }}, the report uses the daily rate estimated at setup{% if renewal.plan.estimate.cost is not none %} ({{ renewal.plan.estimate.cost|gp }} gp per {{ renewal.plan.estimate.days }} days){% else %} once a price is available and you save the plan again{% endif %}. Recorded renewals use the paid cost across all covered hours, including time offline.</p>
+    {% if not renewal.missing %}
+    <form class="inline membership-form" method="post" action="/pnl/membership#membership">
+      <input type="hidden" name="action" value="redeem"><input type="hidden" name="version" value="{{ renewal.plan.version }}">
+      {% if renewal.unpriced %}<label>Total paid for this bundle (gp) <input name="paid_gp" inputmode="numeric" required></label>{% endif %}
+      <button type="submit">Record {{ renewal.days }}-day redemption</button>
+    </form>
+    <p class="note">Record this after redeeming the bonds in game.</p>
+    {% endif %}
+  {% else %}<p>Track renewal bonds and subtract their daily membership cost from realised flip profit.</p>{% endif %}
+  <details class="membership-setup"{% if not renewal %} open{% endif %}><summary>{{ 'Edit renewal plan' if renewal else 'Set up a renewal plan' }}</summary>
+    <form class="inline membership-form" method="post" action="/pnl/membership#membership">
+      <input type="hidden" name="action" value="save"><input type="hidden" name="version" value="{{ renewal.plan.version if renewal else 0 }}">
+      {% if renewal %}<input type="hidden" name="displayed_held" value="{{ renewal.held }}">{% endif %}
+      <label>Renewal bundle <select name="bonds"><option value="1"{% if renewal and renewal.plan.bonds == 1 %} selected{% endif %}>1 bond · 14 days</option><option value="3"{% if not renewal or renewal.plan.bonds == 3 %} selected{% endif %}>3 bonds · 45 days</option></select></label>
+      <label>Membership expires <input type="date" name="expires" value="{{ expiry or '' }}" required{% if renewal and renewal.plan.renewals %} readonly{% endif %}></label>
+      <label>Bonds on hand <input type="number" name="held" min="0" step="1" value="{{ renewal.held if renewal else 0 }}" required></label>
+      <button type="submit">Save renewal plan</button>
+    </form>
+  </details>
+  </div>
+</section>

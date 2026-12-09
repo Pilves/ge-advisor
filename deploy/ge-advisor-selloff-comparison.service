@@ -1,0 +1,12 @@
+[Unit]
+Description=Record matched paper watches for GE sell-price declines
+ConditionPathExists=!%h/.local/share/ge-advisor/ml/selloff-comparison/finished
+
+[Service]
+Type=oneshot
+UMask=0077
+Nice=10
+Environment=OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+WorkingDirectory=%h/.local/share/ge-advisor/ml/selloff-comparison/src
+ExecStart=%h/.local/share/ge-advisor/ml/selloff-comparison/src/.venv/bin/python -m ml.selloff_comparison capture %h/.local/share/ge-advisor/ml/selloff-comparison
+TimeoutStartSec=4min

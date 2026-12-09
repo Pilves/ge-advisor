@@ -1,0 +1,8 @@
+{
+  "schema": "native-warm-ten-v1",
+  "model_id": "warm-20261120-6b4032099fb7",
+  "file": "weights.json",
+  "sha256": "6b4032099fb74c6b16afbd52e37dc44d34e7b0bb02564bb0e7b7162101eb1480",
+  "published_utc": "2026-11-20T10:10:24Z",
+  "evidence": "Test copy of the sealed warm ranker as Codex published it."
+}

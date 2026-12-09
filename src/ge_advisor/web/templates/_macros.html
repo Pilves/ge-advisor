@@ -1,0 +1,221 @@
+{#- Fragments shared by the pages. -#}
+
+{% from "_pic.html" import item_pic %}
+{% macro numbers(nums) -%}
+<dl class="numbers">
+  {%- for k, v in nums.items() %}
+  <dt>{{ k }}</dt><dd>{{ v|num }}</dd>
+  {%- endfor %}
+</dl>
+{%- endmacro %}
+
+{% macro max_order_details(c) -%}
+<dl class="numbers">
+  <dt>Maximum with available cash at this price</dt><dd>{{ c.numbers.cash_qty_cap|gp }} units</dd>
+  <dt>Remaining buy allowance</dt><dd>{% if c.numbers.limit_remaining is not none %}{{ c.numbers.limit_remaining|gp }} units{% else %}Unknown — check in game{% endif %}</dd>
+  {% if c.numbers.get('horizon_limit_qty') is not none %}<dt>Allowance during the buy window</dt><dd>Up to {{ c.numbers.horizon_limit_qty|gp }} units, including resets</dd>{% endif %}
+  <dt>{{ 'Offer quantity' if c.passed else 'Maximum quantity from cash and allowance' }}</dt><dd>{{ c.numbers.offer_qty|gp }} units · limited by {{ c.numbers.quantity_bound }}</dd>
+  {% if c.numbers.get('expected_completed_qty') is not none %}
+  <dt>Estimated units bought</dt><dd>{{ c.numbers.get('expected_bought_qty')|num }}</dd>
+  <dt>Estimated units bought and sold</dt><dd>{{ c.numbers.expected_completed_qty|num }} of {{ c.numbers.offer_qty|gp }}</dd>
+  <dt>Estimated units left unsold</dt><dd>{{ c.numbers.get('expected_unsold_qty')|num }} ({{ c.numbers.get('expected_unsold_cost')|gp }} gp at cost)</dd>
+  {% endif %}
+</dl>
+{% if not c.passed %}<p class="small muted">This is capacity from your cash and allowance, not a recommended offer. The item failed the checks shown above.</p>{% endif %}
+{% if c.numbers.get('expected_completed_qty') is not none %}
+<p class="small muted">The full offer amount reserves cash. Estimated fills are separate: only units bought and sold contribute sale profit, and unsold inventory can tie up GP beyond this window.</p>
+{% endif %}
+{% if c.numbers.get('buy_end_at') is not none %}
+<dl class="numbers">
+  <dt>Buy until</dt><dd>{{ c.numbers.buy_end_at|ts }}</dd>
+  <dt>Sell window</dt><dd>{{ c.numbers.sell_start_at|ts }} to {{ c.numbers.sell_end_at|ts }}</dd>
+  <dt>Total time considered</dt><dd>{{ c.numbers.hold_h|hours }}</dd>
+</dl>
+<p class="small muted">Cancel the unfilled buy remainder at the buy deadline, then list the bought units during the sell window. This estimate uses one buy and sell, with no repeated lots. Times use {{ c.numbers.schedule_tz }}.</p>
+{% endif %}
+{%- endmacro %}
+
+{#- Cockpit components ------------------------------------------------------------------------- #}
+
+{% macro copy(value, label, item, lite=false, inline=false) -%}
+<button type="button" class="cp{{ ' lite' if lite }}{{ ' inline' if inline }}" data-copy="{{ value }}" data-copy-label="{{ label }}" aria-label="Copy {{ label|lower }} {{ value|gp }} for {{ item }}"><span class="cp-l">{{ label }}</span>{{ value|gp }}<i aria-hidden="true"></i></button>
+{%- endmacro %}
+
+{#- An item's last instant-sell (wiki `low`) and instant-buy (`high`), each with how long ago it
+    traded, from `trades` (web/last_trades.py, read when the section is served). A missing side is a
+    dash; one older than last_trades.old_s is marked old. static/last-trades.js updates them in place. -#}
+{% macro last_trade(item_id, trades, now) -%}
+{%- set t = trades.get(item_id) -%}
+<span class="mkt" data-mkt="{{ item_id }}">
+{%- for side, label, who in (('low', 'instant-sell', 'sold'), ('high', 'instant-buy', 'bought')) %}
+{%- set gp = t[side] if t else none %}{% set at = t[side ~ '_time'] if t else none %}{{ ' ' if not loop.first }}
+{#- #}<span class="mkt-side" data-side="{{ side }}" data-at="{{ at if at is not none }}"{% if at is not none and now - at > last_trades.old_s %} data-old{% endif %} title="Last {{ label }}: someone {{ who }} at once"><span class="mkt-l">{{ label }}</span> <b>{{ gp|gp }}</b> <span class="mkt-a"{% if at is not none %} data-since="{{ at }}">{{ (now - at)|ago }}{% else %}>{% endif %}</span></span>
+{%- endfor %}</span>
+{%- endmacro %}
+
+{% macro help(label) -%}
+<details class="q"><summary aria-label="About {{ label }}">?</summary><div class="q-body" tabindex="0" role="region" aria-label="About {{ label }}"><div class="q-heading"><strong>About {{ label }}</strong><button type="button" class="small" data-close-help aria-label="Close help">Close</button></div>{{ caller() }}</div></details>
+{%- endmacro %}
+
+{% macro flag_tags(flags) -%}
+{%- for f in flags %}{% set t = f|flag %}{% if t %}<span class="tag{{ ' risk' if t.risk }}" title="{{ f }}">{{ t.label }}</span> {% endif %}{% endfor -%}
+{%- endmacro %}
+
+{% macro range_svg(chart, bid, ask) -%}
+{%- if chart %}
+<figure class="range"><div class="range-wrap"><svg viewBox="0 0 240 80" preserveAspectRatio="none" role="img" aria-label="Hourly price range over 24 hours, {{ chart.low|gp }} to {{ chart.high|gp }}">
+<polygon class="band" points="{{ chart.band }}"/><polyline class="edge" points="{{ chart.top }}"/><polyline class="edge" points="{{ chart.bottom }}"/>
+<line class="ref sell" x1="0" x2="240" y1="{{ chart.sell_y }}" y2="{{ chart.sell_y }}"/><line class="ref" x1="0" x2="240" y1="{{ chart.buy_y }}" y2="{{ chart.buy_y }}"/></svg>
+<span class="range-lbl sell" style="top:{{ chart.sell_pct }}%">Sell {{ ask|gpk if ask >= 100000 else ask|gp }}</span><span class="range-lbl" style="top:{{ chart.buy_pct }}%">Buy {{ bid|gpk if bid >= 100000 else bid|gp }}</span></div>
+<figcaption><span>24 h hourly range</span><span>{{ chart.low|gp }} – {{ chart.high|gp }}</span></figcaption></figure>
+{%- endif %}
+{%- endmacro %}
+
+{% macro vols(o) -%}
+{%- if o.vol_buy is not none and o.vol_sell is not none %}<span title="{{ o.vol_buy|gp }} instant-sells and {{ o.vol_sell|gp }} instant-buys per hour">{{ o.vol_buy|gpk }} · {{ o.vol_sell|gpk }}</span>{% else %}<span class="muted">–</span>{% endif %}
+{%- endmacro %}
+
+{#- The fill column (cockpit.fill_view): the owner's own offers at a similar market pace, the
+    curve's time as a labelled estimate while his record is short, or a dip bid's record. #}
+{% macro fill_text(x, word) -%}
+Your {{ x.n|gp }} {{ word }}{% if x.group != 'all' %} in the {{ x.group }} third by market pace{% endif %}: {{ (x.p * 100)|round|int }}% got a first fill within 5 min{% if x.median_first_s is not none %}; those that filled took a median {{ x.median_first_s|span }}{% endif %}
+{%- endmacro %}
+
+{% macro fill_leg(side, x, word) -%}
+{%- if x is none %}<span class="muted">{{ side }} –</span>
+{%- elif x.estimate_h is defined %}<span title="Too few of your own {{ word }} yet: the touch curve's time for the whole offer, an estimate">{{ side }} ~{{ (x.estimate_h * 3600)|span if x.estimate_h is not none else '–' }} est.</span>
+{%- else %}<span title="{{ fill_text(x, word) }}">{{ side }} {{ (x.p * 100)|round|int }}%</span>{% endif %}
+{%- endmacro %}
+
+{% macro dip_text(d, qty) -%}
+Fills only if a seller dumps: the last hour's instant-sells traded 50 bp or more above this bid. {% if d.n %}{{ d.filled }} of your {{ d.n }} bids this low filled within an hour{% if d.median_open_s is not none %}; the unfilled ones were open a median {{ d.median_open_s|span }}{% endif %}.{% else %}The touch curve expects ~{{ d.expected_bought|round|int|gp if d.expected_bought is not none else '–' }} of {{ qty|gp }} bought this session.{% endif %}
+{%- endmacro %}
+
+{% macro fill_cell(o) -%}
+{%- set f = o.fills %}
+{%- if f %}<span class="time"><span class="t1">{% if f.dip %}<span class="lowbid" title="{{ dip_text(f.dip, o.qty) }}">low bid · {% if f.dip.n %}{{ f.dip.filled }} of {{ f.dip.n }} filled{% else %}~{{ f.dip.expected_bought|round|int|gp if f.dip.expected_bought is not none else '–' }} est.{% endif %}</span>{% else %}{{ fill_leg('buy', f.buy, 'bids') }}{% endif %}</span> <span class="t2">{{ fill_leg('sell', f.sell, 'asks') }}</span></span>
+{%- else %}<span class="muted">–</span>{% endif %}
+{%- endmacro %}
+
+{#- The range under a Flip now row's lead (cockpit.lead_view): where 8 in 10 such picks ended, a
+    loss said in words. #}
+{% macro range_text(o) -%}
+8 in 10 {{ 'of your app picks' if o.range_own else 'similar picks in a replay of a week' }} ended between {% if o.lead_lo < 0 %}a loss of {{ (-o.lead_lo)|gp }} gp{% else %}{{ o.lead_lo|gp }} gp{% endif %} and {% if o.lead_hi < 0 %}a loss of {{ (-o.lead_hi)|gp }} gp{% else %}{{ o.lead_hi|gp }} gp{% endif %}, counting units unsold after 6 h at the instant-sell price{% if o.range_own %}. Older picks can use forecasts saved with the recommendation{% endif %}
+{%- endmacro %}
+
+{% macro lead_range(o) -%}
+{%- if o.lead_hi < 0 %}<span class="sub neg" title="{{ range_text(o) }}">loss {{ (-o.lead_hi)|gpk }}–{{ (-o.lead_lo)|gpk }}</span>
+{%- elif o.lead_lo < 0 %}<span class="sub neg" title="{{ range_text(o) }}">loss {{ (-o.lead_lo)|gpk }} to {{ o.lead_hi|signed }}</span>
+{%- else %}<span class="sub" title="{{ range_text(o) }}">{{ o.lead_lo|gpk }}–{{ o.lead_hi|gpk }}</span>{% endif %}
+{%- endmacro %}
+
+{#- The bid placement test (engine/placement.py): a neutral chip on rows whose bid is a test arm
+    other than the usual +1 gp, and the one line that says why. -#}
+{% macro test_why(o) -%}
+{%- set join = o.control_bid - 1 -%}
+Bid placement test: this hour the bid is {% if o.bid_arm == 'join' %}at the last instant-sell price, {{ join|gp }}{% else %}{{ (join - o.bid)|gp }} gp ({{ ((join - o.bid) / join * 10000)|round|int }} bp) under the last instant-sell price of {{ join|gp }}{% endif %}, instead of 1 gp over it ({{ o.control_bid|gp }}). Fill figures are the usual bid's; your fills show which keeps more (Calibration).
+{%- endmacro %}
+
+{% macro test_chip(o) -%}
+{%- if o.bid_arm in ('join', 'deep') %}<span class="tag" data-bid-arm="{{ o.bid_arm }}" title="{{ test_why(o) }}">price test</span> {% endif -%}
+{%- endmacro %}
+
+
+{#- compact (Buy now, Volume flips): the three numbers to type and the profit; the rest is in the
+    row's details (why_panel with compact). With `trades` the item's last trades follow its name. -#}
+{% macro offer_cells(o, href, lite=false, volume=false, night=false, session='', lookup=item_icon, compact=false, trades=none, now=none) -%}
+<td class="c-item">{{ item_pic(o.item_id, lookup) }}<a class="name" href="{{ href }}">{{ o.name }}</a>{% if volume and o.in_plan %} <span class="tag">in Buy now</span>{% endif %} {% if lite %}{{ test_chip(o) }}{% if o.quote_join %}<span class="tag" data-quote="join" title="1 gp is a big step at this price: buy at the last instant-sell price and sell at the instant-buy price, in the queues, rather than 1 gp inside them.">queue prices</span> {% endif %}{% endif %}{{ flag_tags(o.tags if o.tags is defined else o.flags) }}</td>
+{%- if trades is not none %}
+<td class="c-mkt">{{ last_trade(o.item_id, trades, now) }}</td>
+{%- endif %}
+<td class="c-buy n">{{ copy(o.bid, 'Buy', o.name, lite=lite) }}</td>
+<td class="c-sell n">{{ copy(o.ask, 'Sell', o.name, lite=lite) }}</td>
+<td class="c-qty n">{{ copy(o.qty, 'Max buy' if volume else 'Qty', o.name, lite=lite) }}{% if not lite and not compact and o.bound in ('cash', 'plan cash') %}<span class="qty-sub">{{ 'cash-limited' if o.bound == 'cash' else 'cash share' }}</span>{% endif %}</td>
+{%- if night %}
+<td class="c-profit n" data-label="Profit if filled"><span class="{{ 'pos' if o.profit_if_filled > 0 else 'neg' if o.profit_if_filled < 0 }}" title="{{ o.profit_if_filled|gp }} gp after tax">{{ o.profit_if_filled|signed }}</span></td>
+{%- else %}
+<td class="c-profit n" data-label="Profit in {{ session }}"><span class="{{ 'pos' if o.lead > 0 }}" title="≈ {{ o.lead|gp }} gp in {{ session }} if the sell rests: profit per item × the items expected to sell{% if o.kept is defined %} × the {{ (o.kept * 100)|round|int }}% of the margin fills like this keep; {{ o.profit_if_filled|gp }} gp if all {{ o.qty|gp }} buy and sell{% endif %}">≈ {{ o.lead|signed }}</span>{% if o.lead_lo is defined and (not compact or o.lead_lo < 0) %}{{ lead_range(o) }}{% elif compact %}{% else %}<span class="sub" title="{{ o.profit_if_filled|gp }} gp if all {{ o.qty|gp }} buy and sell, after tax">{{ o.profit_if_filled|signed }} if filled</span>{% endif %}</td>
+{%- endif %}
+{%- if not compact %}
+<td class="c-cost n" data-label="Cost"><span title="{{ o.cost|gp }} gp">{{ o.cost|gpk }}</span></td>
+{%- if night %}
+<td class="c-roi n" data-label="Score"><span class="{{ 'pos' if o.score and o.score > 0 }}" title="Trailing simulated gp per night for this rule on this item">{{ o.score|signed if o.score is not none else '–' }}</span><span class="sub">per night</span></td>
+<td class="c-time n" data-label="Filled">{% if o.fill_frequency is not none %}{{ (o.fill_frequency * 100)|round|int }}%<span class="sub">of {{ o.nights }} nights</span>{% else %}–{% endif %}</td>
+{%- else %}
+<td class="c-roi n" data-label="{{ 'Margin' if volume else 'ROI' }}">{% if volume %}{{ o.unit_profit|signed }} ea<span class="sub">{{ '%.1f'|format(o.roi * 100) }}%</span>{% else %}{{ '%.1f'|format(o.roi * 100) }}%{% endif %}</td>
+<td class="c-time" data-label="Fill ≤ 5 min">{{ fill_cell(o) }}</td>
+{%- endif %}
+<td class="c-vol n col-vol" data-label="Vol/h">{{ vols(o) }}</td>
+<td class="c-limit n" data-label="Limit left">{{ limit_left(o) }}</td>
+{%- endif %}
+{%- endmacro %}
+
+{% macro limit_left(o) -%}
+{%- if o.limit_remaining is not none %}<span title="{{ o.limit_remaining|gp }} of {{ o.buy_limit|gp }} left in the 4-hour window">{{ o.limit_remaining|gp }}<span class="muted"> / {{ o.buy_limit|gp }}</span></span>{% else %}<span class="muted">unknown</span>{% endif %}
+{%- endmacro %}
+
+{% macro why_panel(o, href, night=false, session='', compact=false) -%}
+<div class="why">
+  <dl>
+    <dt>Per unit</dt><dd>{{ o.ask|gp }} − {{ o.tax|gp }} tax − {{ o.bid|gp }} = <b class="{{ 'pos' if o.unit_profit > 0 else 'neg' }}">{{ '+' if o.unit_profit > 0 }}{{ o.unit_profit|gp }}</b></dd>
+    {%- if o.bid_arm in ('join', 'deep') %}<dt>Bid</dt><dd data-bid-arm="{{ o.bid_arm }}">{{ test_why(o) }} Copy it as shown.</dd>{% endif %}
+    {%- if o.quote_join %}<dt>Quote</dt><dd data-quote="join">1 gp is a big step at this price: buy at the last instant-sell price and sell at the instant-buy price, in the queues, rather than 1 gp inside them.</dd>{% endif %}
+    <dt>Break-even sell</dt><dd>{{ o.break_even|gp }}</dd>
+    {%- if compact %}<dt>Cost</dt><dd><span title="{{ o.cost|gp }} gp">{{ o.cost|gpk }}</span> · {{ '%.1f'|format(o.roi * 100) }}% return</dd>{% endif %}
+    {%- if o.bound %}<dt>Sized by</dt><dd>{{ o.bound }}{% if o.slot_cash %} · slot share {{ o.slot_cash|gpk }}{% endif %}</dd>{% endif %}
+    {%- if compact %}<dt>Buy limit left</dt><dd>{{ limit_left(o) }}</dd>{% endif %}
+    {%- if night %}
+    {%- if o.score is not none %}<dt>Score</dt><dd>{{ o.score|signed }} per night, trailing</dd>{% endif %}
+    {%- if o.fill_frequency is not none %}<dt>Bid filled</dt><dd>{{ (o.fill_frequency * 100)|round|int }}% of {{ o.nights }} nights</dd>{% endif %}
+    {%- else %}
+    {%- if o.sold is defined and o.sold is not none %}<dt>In {{ session }}</dt><dd>~{{ o.sold|gp }} of {{ o.qty|gp }} sold if the sell rests: {% if o.kept is defined %}{{ o.lead_raw|signed }} at the full margin, ≈ {{ o.lead|signed }} at the {{ (o.kept * 100)|round|int }}% fills like this keep{% else %}≈ {{ o.lead|signed }}{% endif %}{% if o.unsold %} <span class="muted">· ~{{ o.unsold|round|int|gp }} still listed</span>{% endif %}</dd>{% endif %}
+    {%- if o.lead_lo is defined %}<dt>Range</dt><dd>{{ range_text(o) }}.</dd>{% endif %}
+    <dt>If all fill</dt><dd>{{ o.profit_if_filled|signed }}</dd>
+    {%- if compact %}<dt>Fill ≤ 5 min</dt><dd class="c-time">{{ fill_cell(o) }}</dd>{% endif %}
+    {%- if o.fills %}
+    {%- if o.fills.dip %}<dt>Low bid</dt><dd>{{ dip_text(o.fills.dip, o.qty) }}</dd>
+    {%- elif o.fills.buy and o.fills.buy.p is defined %}<dt>Buying</dt><dd>{{ fill_text(o.fills.buy, 'bids') }}.</dd>{% endif %}
+    {%- if o.fills.sell and o.fills.sell.p is defined %}<dt>Selling</dt><dd>{{ fill_text(o.fills.sell, 'asks') }}.</dd>{% endif %}
+    {%- endif %}
+    {%- endif %}
+    <dt>Traded per hour</dt><dd>{{ vols(o) }}</dd>
+  </dl>
+  {{ range_svg(o.chart, o.bid, o.ask) }}
+  <div>
+    {%- if o.flags %}<ul>{% for f in o.flags %}<li>{{ f }}</li>{% endfor %}</ul>{% endif %}
+    <a class="item-link" href="{{ href }}">Item page <svg class="i" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+    {% from "_ignore.html" import ignore_button %}{{ ignore_button(o) }}
+    {%- if o.numbers %}
+    <details class="all-numbers"><summary>All model numbers</summary><dl class="numbers">{% for k, v in o.numbers.items() %}<dt>{{ k }}</dt><dd>{{ v|num }}</dd>{% endfor %}</dl></details>
+    {%- endif %}
+  </div>
+</div>
+{%- endmacro %}
+
+{#- The checklists' "Hold or sell" step (Done for today, Start of day): sells still listed with the
+    slot board's call, then held stock with its list price (cockpit.night_hold_row). `c` has
+    sells, held and leftovers; `key` prefixes the row ids. -#}
+{% from "_holding_watch.html" import keep_checkbox %}
+{% macro hold_steps(c, key, lookup=item_icon, inventory_stale=false) -%}
+      {% set available = [0, c.total_slots - c.money.staying - c.money.leaving]|max %}
+      {% if c.money.listing > available %}
+      <p class="muted">{{ available }} of {{ c.money.listing }} items can be listed now. List the rest as slots open.</p>
+      {% endif %}
+      {%- if c.sells or c.held %}
+      <table class="grid step"><tbody>
+        {%- for e in c.sells %}
+        <tr id="{{ key }}-sell-{{ e.slot }}">{% if e.action == 'reprice' and e.action_price %}<td class="c-verb">{{ 'Cut to' if e.verdict == 'cut' else 'Move to' }}</td><td class="c-item">{{ item_pic(e.item_id, lookup) }}{{ e.name }}</td><td class="c-what">{{ copy(e.action_price, 'Sell', e.name, inline=true) }}</td><td class="c-note muted">listed at {{ e.price|gp }}</td>
+          {%- elif e.action == 'cancel' %}<td class="c-verb drop">Cancel</td><td class="c-item">{{ item_pic(e.item_id, lookup) }}{{ e.name }}</td><td class="c-what">listed at {{ e.price|gp }}</td><td class="c-note muted">no trades: relist when it moves</td>
+          {%- else %}<td class="c-verb keep">Leave</td><td class="c-item">{{ item_pic(e.item_id, lookup) }}{{ e.name }}</td><td class="c-what">listed at {{ e.price|gp }}</td><td class="c-note muted">{{ (e.qty - e.filled)|gp }} left</td>{% endif %}</tr>
+        {%- endfor %}
+        {%- for h in c.held %}
+        <tr id="{{ key }}-held-{{ h.item_id }}">{% if inventory_stale %}<td class="c-verb muted">Last seen</td><td class="c-item">{{ item_pic(h.item_id, lookup) }}{{ h.name }}</td><td class="c-what">{{ h.qty|gp }}</td><td class="c-note muted">Waiting for a fresh inventory</td>
+          {%- elif h.verb %}<td class="c-verb">{{ h.verb }}</td><td class="c-item">{{ item_pic(h.item_id, lookup) }}{{ h.name }}</td>
+          <td class="c-what">{{ copy(h.price, 'Sell', h.name, inline=true) }} × {{ copy(h.qty, 'Qty', h.name, inline=true) }}</td>
+          <td class="c-note muted">{{ h.why }}{% if h.deadline %} · until {{ h.deadline|day_clock }}{% endif %} {{ keep_checkbox(h) }}</td>
+          {%- else %}<td class="c-verb muted">Keep</td><td class="c-item">{{ item_pic(h.item_id, lookup) }}{{ h.name }}</td><td class="c-what">{{ h.qty|gp }}</td><td class="c-note muted">no recent price</td>{% endif %}</tr>
+        {%- endfor %}
+      </tbody></table>
+      {%- if c.leftovers %}<p class="muted none">{{ c.leftovers }} small leftover{{ '' if c.leftovers == 1 else 's' }} not listed (see Sell &amp; offers).</p>{% endif %}
+      {%- else %}<p class="muted none">Nothing held or listed.</p>{% endif %}
+{%- endmacro %}

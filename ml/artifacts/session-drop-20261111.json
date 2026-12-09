@@ -1,0 +1,29 @@
+{
+  "schema": "session-drop-before-20261111-v1",
+  "cutoff": 1794355200,
+  "features": [
+    "log_change",
+    "absolute_log_change",
+    "log_spread",
+    "seller_share"
+  ],
+  "weights": [
+    2.528438629479798,
+    5.252861054816481,
+    1.6481245943978347,
+    -0.6213621296659666
+  ],
+  "intercept": -1.536634602847535,
+  "first_issue": 1790794800,
+  "last_issue": 1794330000,
+  "last_label_publication": 1794337800,
+  "market_sha256": "0a91565809ba085e96b3a5e7cd0204555daf9fad6075843910860a0df344f7dd",
+  "train_rows": 1114357,
+  "hits": 213991,
+  "training_clocks": 963,
+  "training_items": 2263,
+  "first_actual_receipt": 1794914372,
+  "last_actual_receipt": 1794916491,
+  "hourly_buckets_received_before_cutoff": 0,
+  "provenance": "official market-time reconstruction"
+}

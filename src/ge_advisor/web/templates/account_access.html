@@ -1,0 +1,204 @@
+{#- /access. Signed out: connect this PC's GE Bridge folder or pair this device, one decision per
+    screen (account-access.js shows one [data-screen] at a time). Signed in: pair another device,
+    the recovery key, the unattended collector and sign-out. The ids are what account-access.js and
+    the browser proofs drive: keep them. -#}
+{% extends "base.html" %}
+{% set active_page = 'account' %}
+{% set public_page = 'access' %}
+{% block page_title %}{{ 'Account' if signed_in else 'Connect your game' }} · GE Advisor{% endblock %}
+{% block social %}<meta name="description" content="Connect GE Bridge to GE Advisor, or pair this device with a code.">{% endblock %}
+{% block htmx %}{% endblock %}
+{% block topbar %}{% if signed_in %}{{ super() }}{% else %}{% include "_public_header.html" %}{% endif %}{% endblock %}
+{% block style %}
+{% include "_public.css" %}
+  #account-access { max-width: 36rem; margin: 0 auto; padding: 2.5rem 0 var(--s6); }
+  #account-access h1 { margin: 0 0 var(--s3); font-size: 1.75rem; letter-spacing: -.02em; line-height: 1.15; text-wrap: balance; }
+  #account-access h2 { margin: 0 0 var(--s2); }
+  .stepno { display: block; margin: 0 0 var(--s2); color: var(--muted); font-size: var(--t-sm); font-weight: 600; }
+  .howto { margin: 0 0 var(--s5); padding: 0; list-style: none; counter-reset: how; }
+  .howto li { position: relative; padding: .55rem 0 .55rem 2.25rem; border-top: 1px solid var(--line); counter-increment: how; }
+  .howto li:last-child { border-bottom: 1px solid var(--line); }
+  .howto li::before { content: counter(how); position: absolute; left: 0; top: .5rem; display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: var(--raised); font-size: var(--t-sm); font-weight: 700; }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s4); margin: 0; max-width: none; }
+  .actions a:not(.btn) { font-weight: 600; }
+  [data-screen="folder"] .actions { margin-top: var(--s5); }
+  .back { display: inline-flex; align-items: center; gap: .35rem; margin-top: var(--s5); color: var(--muted); font-size: var(--t-sm); font-weight: 600; text-decoration: none; background: none; border: 0; padding: 0; min-height: 0; }
+  .msg { margin: var(--s3) 0 0; color: var(--loss); font-weight: 600; }
+  .msg:empty { display: none; }
+  .found { display: flex; align-items: center; gap: var(--s3); margin: 0 0 var(--s4); padding: var(--s3); border-radius: var(--r3); background: var(--panel); font-weight: 600; max-width: none; }
+  .found .i { width: 1.5rem; height: 1.5rem; flex: none; }
+  .accounts { min-width: 0; margin: 0 0 var(--s4); padding: 0; border: 0; }
+  .accounts legend { margin-bottom: var(--s2); padding: 0; color: var(--muted); font-size: var(--t-sm); font-weight: 600; }
+  .acct-opt { display: flex; align-items: center; gap: var(--s3); padding: var(--s3); border-radius: var(--r3); background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; }
+  .acct-opt + .acct-opt { margin-top: var(--s2); }
+  .acct-opt:has(input:checked) { box-shadow: inset 0 0 0 2px var(--act); }
+  .acct-opt input { width: 1.1rem; height: 1.1rem; flex: none; }
+  .acct-opt b, .found b { display: block; overflow-wrap: anywhere; }
+  .detail { display: block; color: var(--muted); font-size: var(--t-sm); font-weight: 500; }
+  #name-note { margin: 0 0 var(--s4); }
+  .done-mark { display: grid; place-items: center; width: 3rem; height: 3rem; margin-bottom: var(--s4); border-radius: 50%; background: var(--act-fill); color: var(--act-ink); }
+  .done-mark .i { width: 1.6rem; height: 1.6rem; stroke-width: 2.5; }
+  #secret-panel { margin: var(--s5) 0; padding: var(--s4); border-radius: var(--r3); background: var(--panel); box-shadow: inset 0 0 0 1px var(--line-2); }
+  #secret-panel h2 { display: flex; align-items: center; gap: .5rem; }
+  #secret-panel p { margin: var(--s3) 0 0; color: var(--muted); }
+  #game-note { margin: 0 0 var(--s4); }
+  .key-actions { margin: var(--s3) 0 0; }
+  .ack { display: flex; align-items: center; gap: .55rem; margin-top: var(--s4); padding-top: var(--s3); border-top: 1px solid var(--line); font-weight: 650; cursor: pointer; }
+  .ack input { width: 1.15rem; height: 1.15rem; }
+  a[aria-disabled="true"] { opacity: .45; pointer-events: none; }
+  .next { margin: var(--s4) 0 0; color: var(--muted); }
+  .pair-form { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s3); margin: 0; }
+  .pair-form label { display: grid; gap: var(--s1); color: var(--muted); font-size: var(--t-sm); font-weight: 600; }
+  .pair-form input { width: 12rem; min-height: 2.75rem; font-size: 1.25rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+  .pair-form input[type="password"] { width: 18rem; letter-spacing: normal; text-transform: none; font-size: var(--t-md); }
+  details.alt { margin-top: var(--s5); border-top: 1px solid var(--line); padding-top: var(--s3); }
+  details.alt > summary { color: var(--muted); font-weight: 600; }
+  details.alt > p { color: var(--muted); }
+  .no-picker { display: flex; gap: var(--s3); align-items: flex-start; }
+  .no-picker > .i { width: 2.25rem; height: 2.25rem; flex: none; color: var(--muted); stroke-width: 1.5; }
+  #folder-help:not([hidden]) + section { margin-top: var(--s5); padding-top: var(--s5); border-top: 1px solid var(--line); }
+  #folder-help[hidden] + #returning h2 { font-size: 1.75rem; letter-spacing: -.02em; line-height: 1.15; margin-bottom: var(--s3); }
+  .note { margin: 0 0 var(--s4); }
+
+  /* Signed in */
+  .acct { display: grid; gap: var(--s4); }
+  .acct .panel-body > p { margin: 0 0 var(--s3); color: var(--muted); }
+  .acct .panel-body > :last-child { margin-bottom: 0; }
+  .acct .ph .i { color: var(--muted); }
+  .panel-body > #secret-panel { margin: var(--s4) 0 0; padding: var(--s3) 0 0; border-radius: 0; background: none; box-shadow: inset 0 1px 0 var(--line); }
+  #secret-panel h3 { margin: 0 0 var(--s2); color: var(--muted); font-size: var(--t-sm); }
+  .cp.key { max-width: 30rem; font-size: var(--t-sm); }
+  .cp.key.code { width: auto; font-size: 1.5rem; letter-spacing: .1em; }
+  .acct-links { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); margin: 0 0 var(--s4); }
+  @media (max-width: 40rem) {
+    #account-access { padding-top: var(--s5); }
+    #account-access h1 { font-size: 1.5rem; }
+    .pair-form, .pair-form label, .pair-form input, .pair-form input[type="password"] { width: 100%; }
+  }
+{% endblock %}
+{% block content %}
+{% include "_public_icons.html" %}
+<div id="account-access">
+{% if signed_in %}
+  <h1>Account</h1>
+  <p class="acct-links"><a href="/flip">Open your flip list</a><a href="/connect">GE Bridge sync status</a></p>
+  <div class="acct">
+    <section class="panel" aria-labelledby="pair-h">
+      <div class="ph"><svg class="i" aria-hidden="true"><use href="#i-phone"/></svg><h2 id="pair-h">Pair a phone or another browser</h2></div>
+      <div class="panel-body">
+        <p>On the other device, open <b>{{ request.url.netloc }}</b>, choose <b>Pair this device</b> and enter the code. A code works once, for five minutes.</p>
+        <button type="button" class="go" data-issue="pair">Create pairing code</button>
+      </div>
+    </section>
+    <section class="panel" aria-labelledby="key-h">
+      <div class="ph"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg><h2 id="key-h">Recovery key</h2></div>
+      <div class="panel-body">
+        <p>Gets you back in if this browser’s data is cleared. Making a new key replaces the old one.</p>
+        <button type="button" data-issue="recovery">Make a new recovery key</button>
+      </div>
+    </section>
+    <details class="panel sub-panel" aria-labelledby="collector-h">
+      <summary class="ph"><h2 id="collector-h">Unattended collector</h2><span class="sum">For a script that syncs without a browser</span><span class="chev" aria-hidden="true">⌄</span></summary>
+      <div class="panel-body">
+        <p>A collector token can send trade data for this account. Replacing or revoking it stops the previous token.</p>
+        <p class="actions"><button type="button" data-issue="collector">Create collector token</button> <button type="button" data-action="revoke-collector">Revoke collector token</button></p>
+      </div>
+    </details>
+  </div>
+  <section id="secret-panel" hidden><h3 id="secret-label" aria-live="polite"><span></span></h3><button type="button" class="cp path key" id="secret-copy" data-private-copy data-copy="" data-copy-label="Code"><span id="secret"></span><i aria-hidden="true"></i></button><p id="secret-note"></p><p class="key-actions" id="key-actions" hidden><button type="button" id="key-download"><svg class="i" aria-hidden="true"><use href="#i-in"/></svg>Download as a text file</button></p></section>
+  <p id="message" class="msg" role="status" aria-live="polite"></p>
+  <p class="fine"><button type="button" class="linkish" data-action="logout">Sign out of this browser</button></p>
+  {% if visitor_account %}
+  <details class="alt">
+    <summary>Delete my GE Advisor account</summary>
+    <p>This removes your offers, trades and preferences from GE Advisor and signs out every device. You cannot undo this. Earlier release backups can retain a copy until they rotate.</p>
+    <form id="delete-account" class="pair-form">
+      <label>Type DELETE to confirm <input name="confirm" required pattern="DELETE" maxlength="6" autocomplete="off" spellcheck="false" autocapitalize="characters"></label>
+      <button type="submit">Delete account</button>
+    </form>
+  </details>
+  {% endif %}
+{% else %}
+  <input id="owner-claim" type="hidden" autocomplete="off">
+
+  <section id="signup" data-screen="install" aria-labelledby="install-h">
+    <span class="stepno">Step 1 of 2 · on the PC that runs RuneLite</span>
+    <h1 id="install-h">Install GE Bridge</h1>
+    <ol class="howto">
+      <li>In RuneLite, open <b>Configuration</b>: the wrench in the side bar.</li>
+      <li>Click the <b>plug icon</b> at the top right of that panel.</li>
+      <li>Search <b>GE Bridge</b> and click <b>Install</b>.</li>
+      <li>Log in to the game once, so the plugin saves its files.</li>
+    </ol>
+    <p class="actions"><button type="button" class="go big" data-go="folder">Next: choose its folder <svg class="i" aria-hidden="true"><use href="#i-arrow"/></svg></button><a href="/access?pair" data-go="pair">Pair this device instead</a></p>
+    <p class="fine"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg>GE Bridge only writes files on your PC. It sends nothing anywhere.</p>
+  </section>
+
+  <section data-screen="folder" aria-labelledby="folder-h" hidden>
+    <span class="stepno">Step 2 of 2</span>
+    <h1 id="folder-h">Choose the GE Bridge folder</h1>
+    <p class="lede">Click <b>Choose folder</b>, then paste this path into the picker.</p>
+    {% include "ge_bridge_folder_help.html" %}
+    <p class="actions"><button type="button" class="go big" id="choose-folder"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>Choose folder</button></p>
+    <p class="msg" role="alert"></p>
+    <p class="fine"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg>Your browser asks to let this site view the folder. It reads GE Bridge’s save file and trade log, nothing else, and never sends your character name.</p>
+    <button type="button" class="back" data-go="install"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg>Back</button>
+  </section>
+
+  <section data-screen="found" aria-labelledby="found-h" hidden>
+    <span class="stepno">Step 2 of 2</span>
+    <h1 id="found-h">Connect this account?</h1>
+    <p class="found"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span id="found-text"></span></p>
+    <fieldset id="folder-list" class="accounts" hidden><legend>Which account?</legend><div id="folder"></div></fieldset>
+    <p class="fine" id="name-note" hidden><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg>Names are read on this PC to tell accounts apart. They are never sent.</p>
+    <p class="actions"><button type="button" class="go big" id="link-folder">Connect</button></p>
+    <p class="msg" role="alert"></p>
+    <button type="button" class="back" data-go="folder"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg>Choose another folder</button>
+  </section>
+
+  <section id="folder-help" data-screen="unsupported" class="no-picker" aria-labelledby="nopick-h" hidden>
+    <svg class="i" aria-hidden="true"><use href="#i-pc"/></svg>
+    <div>
+      <h1 id="nopick-h">Connect on your PC</h1>
+      <p class="lede" data-for="phone">A phone can’t open a folder for a website. Setup happens once, in Chrome or Edge on the PC that runs RuneLite.</p>
+      <p class="lede" data-for="desktop" hidden>This browser can’t open a folder for a website. Open this page in Chrome or Edge on the PC that runs RuneLite.</p>
+      <button type="button" class="cp path" data-copy="{{ request.base_url }}access" data-copy-label="Link"><span>{{ request.base_url }}access</span><i aria-hidden="true"></i></button>
+    </div>
+  </section>
+
+  <section id="returning" data-screen="pair unsupported" aria-labelledby="redeem-h" hidden>
+    <p class="note banner info" hidden></p>
+    <h2 id="redeem-h" class="pair-title">Already connected on your PC?</h2>
+    <p class="pair-why">Pair this device with a code. On your phone or another signed-in browser, open <b>Account</b> and click <b>Create pairing code</b>.</p>
+    <form class="pair-form" data-redeem="redeem"><label>Pairing code <input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9" placeholder="XXXX-XXXX" required></label><button class="go big">Pair this device</button></form>
+    <p class="msg" role="alert"></p>
+    <details class="alt" id="recover-box"><summary>No browser signed in? Use your recovery key</summary>
+      <p>Signs out every other browser on this account, your phone included, cancels its pairing codes and collector token, and replaces the key.</p>
+      <form class="pair-form" data-redeem="recover"><label>Recovery key <input name="code" type="password" autocomplete="off" maxlength="100" required></label><button>Recover account</button></form>
+    </details>
+    <button type="button" class="back" data-go="install" data-only="pair"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg>Connect this PC instead</button>
+  </section>
+
+  <section data-screen="done" aria-labelledby="done-h" hidden>
+    <span class="done-mark" aria-hidden="true"><svg class="i"><use href="#i-check"/></svg></span>
+    <h1 id="done-h">Your game is connected</h1>
+    <p id="game-note" class="banner" hidden><svg class="i" aria-hidden="true"><use href="#i-stale"/></svg>You are logged out. Log in to the game so GE Bridge saves your coins and offers.</p>
+  </section>
+  <section data-screen="paired" aria-labelledby="paired-h" hidden>
+    <span class="done-mark" aria-hidden="true"><svg class="i"><use href="#i-check"/></svg></span>
+    <h1 id="paired-h">This device is paired</h1>
+    <p class="lede">It shows the same list as your PC. Trades sync while the list is open on a PC that runs RuneLite.</p>
+  </section>
+  <section id="secret-panel" hidden><h2 id="secret-label"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg><span></span></h2><button type="button" class="cp path key" id="secret-copy" data-private-copy data-copy="" data-copy-label="Recovery key"><span id="secret"></span><i aria-hidden="true"></i></button><p id="secret-note"></p><p class="key-actions" id="key-actions" hidden><button type="button" id="key-download"><svg class="i" aria-hidden="true"><use href="#i-in"/></svg>Download as a text file</button></p><label class="ack" id="key-ack" hidden><input type="checkbox" id="key-saved">I saved my recovery key</label></section>
+  <section data-screen="done" hidden>
+    <p class="actions" id="continue"><a class="btn go big" href="/flip">Open your flip list <svg class="i" aria-hidden="true"><use href="#i-arrow"/></svg></a></p>
+    <p class="next">Next: place the first offer under <b>Do this next</b>. Click a number to copy it. Keep the list open on this PC so your trades sync.</p>
+  </section>
+  <section data-screen="paired" hidden>
+    <p class="actions" id="view-advice"><a class="btn go big" href="/flip">Open your flip list <svg class="i" aria-hidden="true"><use href="#i-arrow"/></svg></a></p>
+  </section>
+  <p id="message" class="msg" role="status" aria-live="polite"></p>
+{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}<script type="module" src="/static/account-access.js"></script>{% endblock %}

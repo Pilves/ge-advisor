@@ -1,0 +1,16 @@
+[Unit]
+Description=Grade the frozen owner detector from completed offline account and market snapshots
+ConditionPathExists=!%h/.local/share/ge-advisor/ml/owner-winner-forward-20261209/grade.json
+
+[Service]
+Type=oneshot
+UMask=0077
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+RestrictAddressFamilies=AF_UNIX
+WorkingDirectory=%h/.local/share/ge-advisor/ml/owner-winner-forward-20261209/runtime
+Environment=OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+Environment=PYTHONPATH=%h/.local/share/ge-advisor/ml/owner-winner-forward-20261209/runtime/src:%h/.local/share/ge-advisor/ml/owner-winner-forward-20261209/runtime
+ExecStart=%h/Master/Projects/osrs-flipper/.venv/bin/python -sBP -m ml.owner_winner_forward --reporter %h/.local/share/ge-advisor/ml/owner-winner-forward-20261209/reporter/research/real_lab/marked.py
+TimeoutStartSec=45min

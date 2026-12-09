@@ -1,0 +1,17 @@
+[Unit]
+Description=Validate the finished official five-minute ML archive and report its coverage
+
+[Service]
+Type=oneshot
+Nice=15
+CPUAffinity=10
+IOSchedulingClass=idle
+UMask=0077
+TimeoutStartSec=2h
+WorkingDirectory=%h/.local/share/ge-advisor/dev/research/r35/five-minute-audit
+ExecStart=/usr/bin/python3 -B %h/.local/share/ge-advisor/dev/research/r35/five-minute-audit/wiki_5m_audit.py --receipt %h/.local/share/ge-advisor/dev/research/r35/five-minute-audit/coverage.json --handoff %h/.local/share/ge-advisor/dev/research/r35/FOR_CLAUDE.md
+SuccessExitStatus=2
+Restart=on-failure
+RestartSec=5min
+# Exit 65 records an integrity violation. Retry transient reads and receipt writes.
+RestartPreventExitStatus=65

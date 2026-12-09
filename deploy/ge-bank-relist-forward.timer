@@ -1,0 +1,10 @@
+[Unit]
+Description=Capture and grade the registered December bank-and-relist paper wallets
+
+[Timer]
+OnCalendar=2026-12-08..18 *:20:00 UTC
+AccuracySec=30s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

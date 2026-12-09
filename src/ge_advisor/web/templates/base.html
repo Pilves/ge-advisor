@@ -1,0 +1,524 @@
+{% set active_page = active_page|default('') %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/static/icon-32.png" sizes="32x32" type="image/png">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#2c2c2e" media="(prefers-color-scheme: dark)">
+{% block social %}<meta property="og:title" content="GE Advisor">
+<meta property="og:image" content="{{ request.url_for('static', path='share.png') }}">{% endblock %}
+<link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+{# 422 is a validation error with an inline message in its body: swap it like a success. #}
+<meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":false,"error":true},{"code":"...","swap":false}]}'>
+{% block htmx %}<script src="/static/htmx.min.js" defer></script>{% endblock %}
+<script>
+  function returnFromMessage() {
+    const source = showAppMessage.source;
+    if (source?.isConnected && source !== document.body) {
+      source.focus();
+      return;
+    }
+    const section = document.getElementById(showAppMessage.section);
+    const destination = section?.querySelector('h2') ?? document.getElementById('main-content');
+    destination.setAttribute('tabindex', '-1');
+    destination.focus();
+  }
+  function dismissAppMessage() {
+    const box = document.getElementById('app-message');
+    if (box.contains(document.activeElement)) returnFromMessage();
+    box.hidden = true;
+  }
+  function showAppMessage(message, error = false, action = null) {
+    const box = document.getElementById('app-message');
+    const source = document.activeElement;
+    const inMessage = box.contains(source);
+    if (!inMessage) {
+      showAppMessage.source = source;
+      showAppMessage.section = source?.closest('section[id]')?.id;
+    }
+    box.hidden = false;
+    box.querySelector('[role="status"]').textContent = message;
+    box.classList.toggle('err', error);
+    const act = document.getElementById('app-action');
+    clearTimeout(showAppMessage.timer);
+    if (action) {
+      act.hidden = false;
+      act.textContent = action.label;
+      act.onclick = action.run;
+      if (source?.matches(':focus-visible') && source.closest('[hx-post$="/dismiss"]')) act.focus();
+    } else {
+      if (inMessage && !error) returnFromMessage();
+      if (source === act && error) document.getElementById('app-dismiss').focus();
+      act.hidden = true;
+      act.onclick = null;
+      if (!error) showAppMessage.timer = setTimeout(() => {
+        if (!box.contains(document.activeElement) && !box.matches(':hover')) box.hidden = true;
+      }, 2400);
+    }
+  }
+  function refreshHoldings() {
+    document.dispatchEvent(new Event('holdings-changed'));
+  }
+  addEventListener('holding-dismissed', ({detail: {item_id, name}}) => {
+    refreshHoldings();
+    showAppMessage(name + ' is off the to-sell list until its quantity changes.', false, { label: 'Undo', run: async () => {
+      try {
+        const done = await fetch(`/holdings/${item_id}/restore`, { method: 'POST', headers: { 'HX-Request': 'true' } });
+        if (done.ok) { refreshHoldings(); showAppMessage(name + ' restored.'); return; }
+      } catch {}
+      showAppMessage('Could not confirm the change. Reload to check the to-sell list.', true);
+    } });
+  });
+  // Next-step cards mirror the Sell row. A delegated handler works on either checkbox.
+  addEventListener('change', async ({target}) => {
+    if (!target.matches?.('input[data-hold-url]') || !target.checked) return;
+    target.disabled = true;
+    try {
+      const response = await fetch(target.dataset.holdUrl, {
+        method: 'POST', headers: {'HX-Request': 'true'}, redirect: 'error',
+      });
+      if (response.status !== 204) throw new Error();
+      refreshHoldings();
+    } catch {
+      target.checked = false;
+      target.disabled = false;
+      showAppMessage('Could not confirm the hold. Reload to check before trying again.', true);
+    }
+  });
+  function reportWriteFailure(e) {
+    if (!['post', 'put', 'patch', 'delete'].includes(e.detail.requestConfig?.verb)) return;
+    if (e.type === 'htmx:responseError') {
+      showAppMessage('Could not confirm the change. Check your offers before retrying.', true);
+    } else {
+      const reason = e.type === 'htmx:timeout' ? 'The request timed out.' : 'Connection lost.';
+      showAppMessage(reason + ' Check whether the change was saved before retrying.', true);
+    }
+  }
+  for (const name of ['htmx:responseError', 'htmx:sendError', 'htmx:timeout']) {
+    addEventListener(name, reportWriteFailure);
+  }
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch {
+      // Plain http on the tailnet has no async clipboard; fall back to a selection copy.
+      const area = document.createElement('textarea');
+      area.value = text; area.setAttribute('readonly', ''); area.style.position = 'fixed'; area.style.opacity = '0';
+      document.body.append(area); area.select();
+      const ok = document.execCommand('copy'); area.remove(); return ok;
+    }
+  }
+  // The field itself confirms a copy (a tick that stays until the number changes): no toast, so
+  // nothing covers the next number to type. A failure still says so.
+  addEventListener('click', async (e) => {
+    const button = e.target.closest('button[data-copy]');
+    if (!button || button.matches(':disabled')) return;
+    const value = button.dataset.copy;
+    const label = button.dataset.copyLabel;
+    if (!(await copyText(value))) {
+      showAppMessage('Copy is unavailable in this browser. Select and copy the value manually.', true);
+      return;
+    }
+    if (button.isConnected && button.dataset.copy === value && button.dataset.copyLabel === label) button.dataset.copied = value;
+    document.getElementById('copy-live').textContent = button.dataset.privateCopy !== undefined ? 'Copied to clipboard.' : label + ' copied: ' + value;
+  });
+  // An item picture that fails to load gives way to the placeholder, once: no retry.
+  addEventListener('error', (e) => {
+    const slot = e.target.tagName === 'IMG' && e.target.closest('.pic');
+    if (slot) slot.innerHTML = '<svg class="i"><use href="#i-item"/></svg>';
+  }, true);
+  const openDisclosures = 'details.q[open], details.nav-more[open]';
+  function closeDisclosure(details) {
+    details.open = false;
+    details.querySelector('summary').focus();
+  }
+  function closeOutsideDisclosures(e) {
+    for (const open of document.querySelectorAll(openDisclosures)) {
+      if (!open.contains(e.target)) open.open = false;
+    }
+  }
+  addEventListener('focusin', closeOutsideDisclosures);
+  addEventListener('click', (e) => {
+    const close = e.target.closest('button[data-close-help]');
+    if (close) closeDisclosure(close.closest('details.q'));
+    closeOutsideDisclosures(e);
+  });
+  // Live ages: every [data-since] (unix seconds) shows how long ago that was, as
+  // freshness.fmt_ago prints it, counted on the server's clock: the page's [data-now] is the
+  // server's time when it was rendered or last refreshed.
+  let renderedNow = null, skew = 0;
+  function serverNow() {
+    const now = document.querySelector('[data-now]')?.dataset.now;
+    if (now && now !== renderedNow) { renderedNow = now; skew = Number(now) * 1000 - Date.now(); }
+    return (Date.now() + skew) / 1000;
+  }
+  function agoText(seconds) {
+    const s = Math.max(0, Math.floor(seconds));
+    if (s < 60) return `${s} s`;
+    let m = Math.floor(s / 60);
+    if (m < 60) return `${m} m`;
+    let h = Math.floor(m / 60); m %= 60;
+    if (h < 48) return m ? `${h} h ${m} m` : `${h} h`;
+    const d = Math.floor(h / 24); h %= 24;
+    return h ? `${d} d ${h} h` : `${d} d`;
+  }
+  setInterval(() => {
+    const ages = document.querySelectorAll('[data-since]');
+    if (!ages.length) return;
+    const now = serverNow();
+    for (const el of ages) {
+      const text = agoText(now - Number(el.dataset.since));
+      if (el.textContent !== text) el.textContent = text;
+    }
+  }, 1_000);
+  addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const details = e.target.closest?.(openDisclosures) ?? document.querySelector(openDisclosures);
+    if (details) { e.preventDefault(); closeDisclosure(details); }
+  });
+</script>
+{% block head %}{% endblock %}
+<title>{% block page_title %}{% block title %}{% endblock %} · ge-advisor{% endblock %}</title>
+<style>
+  /* Colour has one job each. Blue: do this (calls, links, focus). Green: gp gained. Red: gp lost.
+     Amber: usable, but take care. Inverse (the page's own ink as a block): stale or paused, not to
+     be acted on. Grey: everything else. Every text pair is checked to WCAG AA in both themes
+     (design/tokens.py); profit and loss always carry a sign or a word as well. */
+  :root {
+    color-scheme: light dark;
+    --bg: #f2f2f7; --panel: #ffffff; --raised: #f2f2f7; --line: #e5e5ea; --line-2: #d1d1d6; --edge: #85858a;
+    --fg: #1c1c1e; --muted: #5c5c60;
+    --act: #0066cc; --act-fill: #0071e3; --act-ink: #ffffff;
+    --gain: #007a5e; --loss: #c81e4a;
+    --warn: #8a5200; --warn-bg: #ffefcc; --warn-fill: #ff9f0a; --warn-ink: #2b1a00;
+    --inv-bg: #1c1c1e; --inv-fg: #f2f2f7;
+    --chip-bg: #e5e5ea; --chip-fg: #3a3a3c;
+    --series-1: #2a78d6; --series-2: #eb6834;
+    --shadow: 0 2px 10px rgb(19 23 27 / .14);
+    --t-xs: .75rem; --t-sm: .8125rem; --t-md: .875rem; --t-lg: 1rem; --t-xl: 1.25rem; --t-2xl: 1.75rem;
+    --s1: .25rem; --s2: .5rem; --s3: .75rem; --s4: 1rem; --s5: 1.5rem; --s6: 2rem;
+    --r1: 6px; --r2: 10px; --r3: 14px;
+    /* Motion is one family too: quick, eased out, never bouncing. */
+    --ease-out: cubic-bezier(.2, .8, .2, 1); --d-fast: 120ms; --d: 200ms;
+    --icon-copy: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='9' width='11' height='11' rx='2'/%3E%3Cpath d='M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3'/%3E%3C/svg%3E");
+    --icon-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+  }
+  /* The theme follows the OS. To pin dark, change this one condition to `all`. */
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1c1e; --panel: #2c2c2e; --raised: #3a3a3c; --line: #3a3a3c; --line-2: #48484a; --edge: #8a8a8e;
+      --fg: #f5f5f7; --muted: #b4b4ba;
+      --act: #7abaff; --act-fill: #0071e3; --act-ink: #ffffff;
+      --gain: #7be8bb; --loss: #ff7f92;
+      --warn: #ffcf5c; --warn-bg: #4a3a1c; --warn-fill: #ff9f0a; --warn-ink: #2b1a00;
+      --inv-bg: #f5f5f7; --inv-fg: #1c1c1e;
+      --chip-bg: #48484a; --chip-fg: #e5e5ea;
+      --series-1: #3987e5; --series-2: #d95926;
+      --shadow: 0 2px 10px rgb(0 0 0 / .5);
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; scrollbar-color: var(--line-2) var(--bg); }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: var(--t-md)/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif; font-variant-numeric: tabular-nums; caret-color: var(--act); }
+  ::selection { background: var(--act-fill); color: var(--act-ink); }
+  [hidden] { display: none !important; }
+  a { color: var(--act); text-underline-offset: .18em; }
+  :focus-visible { outline: 2px solid var(--act); outline-offset: 2px; border-radius: var(--r1); }
+  .sr { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .i { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -.125em; }
+  .skip-link { position: fixed; left: 1rem; top: -5rem; z-index: 60; padding: .6rem 1rem; background: var(--panel); border: 2px solid var(--act); }
+  .skip-link:focus { top: .5rem; }
+
+  .topbar { display: flex; align-items: center; gap: var(--s4); padding: 0 var(--s4); background: var(--panel); border-bottom: 1px solid var(--line); }
+  .brand { display: flex; align-items: center; gap: var(--s2); color: var(--fg); text-decoration: none; font-weight: 700; white-space: nowrap; }
+  .brand-mark { width: 1.875rem; height: 1.875rem; border-radius: var(--r1); }
+  .app-bar { position: sticky; top: 0; z-index: 40; padding-inline: max(var(--s4), calc((100% - 116rem) / 2)); gap: clamp(1rem, 3vw, 3rem); }
+  html:has(.app-bar) { scroll-padding-top: calc(3.5rem + env(safe-area-inset-top, 0px)); }
+  .app-bar nav { display: flex; align-items: stretch; }
+  .app-bar nav > a, .nav-more > summary { display: flex; align-items: center; justify-content: center; gap: .4rem; min-height: 3rem; padding: 0 clamp(.5rem, 1.3vw, 1.25rem); color: var(--muted); text-decoration: none; white-space: nowrap; font-weight: 600; }
+  .nav-more { position: relative; }
+  .nav-more > summary { list-style: none; }
+  .nav-more > summary::-webkit-details-marker { display: none; }
+  .app-bar nav > a[aria-current="page"], .nav-more:has([aria-current="page"]) > summary { color: var(--act); box-shadow: inset 0 -3px var(--act); }
+  .nav-menu { position: absolute; top: 100%; right: 0; z-index: 40; display: grid; min-width: 12rem; max-height: 70vh; overflow-y: auto; padding: var(--s1); background: var(--panel); border: 1px solid var(--line-2); border-radius: var(--r3); box-shadow: var(--shadow); }
+  .nav-menu a { display: flex; align-items: center; min-height: 2.75rem; padding: 0 var(--s3); color: var(--fg); font-weight: 550; text-decoration: none; border-radius: var(--r2); }
+  .nav-menu a[aria-current="page"] { color: var(--act); background: var(--raised); }
+  @media (hover: hover) and (pointer: fine) { .app-bar nav :is(a, summary):hover { color: var(--act); background: var(--raised); } }
+  .section-links { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .3rem; font-size: var(--t-sm); }
+  .section-links a { display: inline-flex; align-items: center; min-height: 2.25rem; padding: .25rem .65rem; border-radius: var(--r2); background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); font-weight: 600; text-decoration: none; }
+  @media (hover: hover) and (pointer: fine) { .section-links a:hover { box-shadow: inset 0 0 0 1px var(--act); } }
+
+  main { max-width: 118rem; margin: auto; padding: var(--s4) var(--s4) var(--s6); }
+  h1 { font-size: var(--t-xl); line-height: 1.2; margin: 0 0 var(--s3); }
+  h2 { font-size: var(--t-lg); margin: var(--s5) 0 var(--s2); }
+  h3 { font-size: var(--t-md); margin: 0; }
+  p { max-width: 72ch; }
+  .n { text-align: right; white-space: nowrap; }
+  .muted { color: var(--muted); }
+  .small { font-size: var(--t-sm); }
+  .pos { color: var(--gain); }
+  .neg { color: var(--loss); }
+  .err { color: var(--loss); }
+
+  /* Table: the plain data table every secondary page uses. */
+  table { border-collapse: collapse; }
+  th, td { padding: .4rem .6rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: baseline; }
+  thead th { font-size: var(--t-xs); font-weight: 600; color: var(--muted); white-space: nowrap; background: var(--raised); }
+  th.n, td.n { text-align: right; }
+  .scroll { overflow-x: auto; max-width: 100%; }
+  table.grid { width: 100%; margin: 0; }
+  .grid td { vertical-align: middle; }
+  .grid tbody:last-child tr:last-child > td, .grid > tbody > tr:last-child > * { border-bottom: 0; }
+  @media (hover: hover) and (pointer: fine) { .grid tbody tr:hover > td { background: color-mix(in srgb, var(--fg) 4%, transparent); } }
+  .grid .name { font-weight: 600; color: var(--fg); text-decoration: none; }
+  .grid a.name:hover { text-decoration: underline; }
+  .sub, .qty-sub { display: block; font-size: var(--t-xs); color: var(--muted); font-weight: 400; }
+
+  /* Controls */
+  input, select, button, textarea { font: inherit; color: inherit; }
+  input, select, textarea { padding: .35rem .5rem; border: 1px solid var(--edge); border-radius: var(--r2); background: var(--panel); color: var(--fg); }
+  input.num { width: 7.5rem; text-align: right; }
+  input[type="checkbox"], input[type="radio"] { accent-color: var(--act); width: 1rem; height: 1rem; }
+  button, .btn { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; min-height: 2rem; padding: 0 .75rem; cursor: pointer; border: 1px solid var(--edge); border-radius: var(--r2); background: var(--panel); color: var(--fg); font-weight: 600; text-decoration: none; white-space: nowrap; transition: background-color var(--d-fast), border-color var(--d-fast), transform var(--d-fast) var(--ease-out); }
+  :is(button, .btn, .cp):active { transform: scale(.97); }
+  @media (hover: hover) and (pointer: fine) { button:hover, .btn:hover { background: var(--raised); border-color: var(--muted); } }
+  button:active, .btn:active { background: var(--line); }
+  button[disabled] { opacity: .55; cursor: progress; }
+  button.small { min-height: 1.75rem; padding: 0 .5rem; font-size: var(--t-sm); }
+  button.linkish { min-height: 0; padding: 0; border: 0; background: none; color: var(--muted); font-size: var(--t-sm); font-weight: 500; text-decoration: underline; text-underline-offset: .18em; }
+  button, a, summary { touch-action: manipulation; }
+  details > summary { cursor: pointer; }
+
+  /* Panel: one level only, never nested. Title, then the facts that sum it up. */
+  .panel { background: var(--panel); border-radius: var(--r3); min-width: 0; overflow: clip; }
+  /* A picture slot for an item: works empty until the pictures have a source. */
+  .keep-toggle, .watch-actions { display: inline-flex; align-items: center; gap: .4rem; }
+  .keep-toggle { cursor: pointer; font-size: var(--t-sm); font-weight: 500; }
+  .holding-watches { padding: .65rem .85rem; border-top: 1px solid var(--line); }
+  .holding-watches h3, .holding-watches p { margin: 0 0 .3rem; }
+  .holding-watches ul { list-style: none; margin: 0; padding: 0; }
+  .holding-watches li { display: flex; align-items: baseline; flex-wrap: wrap; gap: .3rem .8rem; padding: .25rem 0; }
+  .holding-watches .watch-actions { margin-left: auto; flex-wrap: wrap; }
+  .review-evidence { font-variant-numeric: tabular-nums; }
+  .item-label { display: inline-flex; align-items: center; gap: var(--s2); }
+  .pic { display: inline-grid; place-items: center; width: 1.875rem; height: 1.875rem; flex: none; border-radius: var(--r1); background: var(--raised); color: var(--muted); vertical-align: middle; }
+  .pic .i { width: 1.1rem; height: 1.1rem; stroke-width: 1.5; }
+  .pic img { width: 100%; height: 100%; padding: 2px; object-fit: contain; image-rendering: pixelated; }
+  .ph { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); min-height: 2.75rem; padding: var(--s2) var(--s3); }
+  .ph h2 { margin: 0; font-size: var(--t-lg); font-weight: 700; }
+  .sum { margin: 0; color: var(--muted); font-size: var(--t-sm); max-width: none; }
+  .sum b { color: var(--fg); font-weight: 650; }
+  .ph .tail { margin-left: auto; display: flex; align-items: center; gap: var(--s2); color: var(--muted); font-size: var(--t-sm); }
+  .ph details.q { margin-left: auto; }
+  .ph .tail + details.q, .ph .back + details.q { margin-left: 0; }
+  .ph .back { margin-left: auto; }
+  details.panel > summary, details.sub-panel > summary { list-style: none; }
+  details.panel > summary::-webkit-details-marker, details.sub-panel > summary::-webkit-details-marker { display: none; }
+  .chev { color: var(--muted); font-size: 1.1rem; align-self: center; transition: transform .15s ease-out; }
+  .ph > .chev, details.sub-panel > summary .chev { margin-left: auto; }
+  .ph > .tail + .chev { margin-left: 0; }
+  details[open] > summary .chev { transform: rotate(180deg); }
+  .panel-body { padding: var(--s2) var(--s3) var(--s3); }
+  details.sub-panel { border-top: 1px solid var(--line); }
+  details.sub-panel > summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); min-height: 2.5rem; padding: var(--s1) var(--s3); }
+  .empty { display: flex; align-items: flex-start; gap: var(--s2); margin: 0; padding: var(--s2) var(--s3); max-width: none; border-top: 1px solid var(--line); }
+  .foot-note { margin: 0; padding: var(--s2) var(--s3); max-width: none; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--t-sm); }
+
+  /* Chip: a short label. Grey says what it is, amber says take care, inverse says stale. */
+  .tag { display: inline-block; padding: 0 .375rem; font-size: var(--t-xs); line-height: 1.25rem; font-weight: 600; white-space: nowrap; background: var(--chip-bg); color: var(--chip-fg); border-radius: var(--r1); }
+  .tag.risk, .tag.warn { background: var(--warn-bg); color: var(--warn); }
+  .tag.good { background: transparent; color: var(--gain); box-shadow: inset 0 0 0 1px currentColor; }
+  .tag.stale { background: var(--inv-bg); color: var(--inv-fg); }
+
+  /* Call: the one thing to do with a row. Filled blue needs you; outlined grey means leave it. */
+  .call { display: inline-flex; align-items: center; gap: .25rem; height: 1.5rem; padding: 0 .5rem; border-radius: var(--r2); background: var(--act-fill); color: var(--act-ink); font-size: var(--t-sm); font-weight: 700; white-space: nowrap; }
+  .call.quiet { background: transparent; color: var(--muted); font-weight: 600; box-shadow: inset 0 0 0 1px var(--line-2); }
+  .call.guess { background: transparent; color: var(--fg); font-weight: 600; box-shadow: inset 0 0 0 1px var(--line-2); border-radius: 999px; }
+
+  /* Number to type: the boldest ink in a row, in a well that copies the bare integer. */
+  .cp { position: relative; display: inline-flex; align-items: center; justify-content: flex-end; gap: .375rem; min-width: 4.75rem; min-height: 1.875rem; padding: 0 .5rem; background: var(--raised); border: 1px solid var(--edge); border-radius: var(--r2); color: var(--fg); font-size: var(--t-md); font-weight: 700; cursor: copy; }
+  .cp > i { width: .8rem; height: .8rem; flex: none; background: var(--muted); -webkit-mask: var(--icon-copy) center / contain no-repeat; mask: var(--icon-copy) center / contain no-repeat; }
+  .cp[data-copied] { border-color: var(--act); }
+  .cp[data-copied] > i { background: var(--act); -webkit-mask-image: var(--icon-check); mask-image: var(--icon-check); animation: confirm var(--d) var(--ease-out); }
+  @keyframes confirm { from { transform: scale(.6); opacity: 0; } 60% { transform: scale(1.25); } to { transform: none; opacity: 1; } }
+  @keyframes pop { from { transform: scale(.95); opacity: 0; } to { transform: none; opacity: 1; } }
+  .cp .cp-l { display: none; }
+  .cp.lite, .cp.later { background: transparent; border-color: transparent; font-weight: 600; }
+  .cp.later { border-color: var(--edge); }
+  @media (hover: hover) and (pointer: fine) { .cp:hover { border-color: var(--act); background: var(--raised); } .cp:hover > i { background: var(--act); } }
+
+  /* Banner: a state that changes what to do. Never quieter than what it qualifies. */
+  .banner { display: flex; align-items: flex-start; gap: var(--s2); margin: 0; padding: var(--s2) var(--s3); border-radius: var(--r3); max-width: none; font-weight: 600; background: var(--warn-fill); color: var(--warn-ink); }
+  .banner .i { margin-top: .2em; }
+  .banner.info { background: var(--raised); color: var(--fg); }
+  .banner.stale { background: var(--inv-bg); color: var(--inv-fg); }
+  .banner.err { background: var(--panel); color: var(--fg); box-shadow: inset 0 0 0 2px var(--loss); }
+  .banner a { color: inherit; }
+  .notice { padding: var(--s2) var(--s3); border: 1px solid var(--line); border-radius: var(--r3); background: var(--panel); max-width: 60rem; }
+
+  /* "?" holds the explanation: out of the way, scrolls inside the screen. */
+  details.q { position: relative; align-self: center; }
+  details.q > summary { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; list-style: none; border-radius: 50%; color: var(--muted); font-size: var(--t-sm); font-weight: 700; box-shadow: inset 0 0 0 1px var(--line-2); }
+  details.q > summary::-webkit-details-marker { display: none; }
+  details.q[open] > summary { color: var(--fg); box-shadow: inset 0 0 0 1px var(--fg); }
+  .q-body { padding: var(--s3); background: var(--panel); border: 1px solid var(--line-2); border-radius: var(--r3); box-shadow: var(--shadow); color: var(--fg); font-size: var(--t-sm); font-weight: 400; line-height: 1.5; text-align: left; white-space: normal; }
+  details.q[open] > .q-body { position: fixed; z-index: 50; inset: auto var(--s3) calc(var(--s3) + env(safe-area-inset-bottom, 0px)) auto; width: min(30rem, calc(100vw - 2rem)); max-height: min(30rem, 65vh); overflow: auto; overscroll-behavior: contain; }
+  .q-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); position: sticky; top: calc(0px - var(--s3)); padding-block: var(--s2); margin-block: calc(0px - var(--s2)) var(--s1); background: var(--panel); }
+  .q-body p { margin: 0; }
+  .q-body p + p, .q-body dl { margin-top: .5rem; }
+  dl.numbers { display: grid; grid-template-columns: auto auto; gap: 0 1rem; margin: .4rem 0 .2rem; font-size: var(--t-sm); }
+  dl.numbers dt { color: var(--muted); }
+  dl.numbers dd { margin: 0; text-align: right; }
+
+  .app-message { position: fixed; bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); z-index: 70; display: flex; gap: .6rem; align-items: center; max-width: min(40rem, calc(100vw - 2rem)); width: max-content; padding: .5rem .75rem; background: var(--inv-bg); color: var(--inv-fg); border-radius: var(--r3); box-shadow: var(--shadow); font-weight: 600; }
+  .app-message.err { background: var(--panel); color: var(--fg); box-shadow: inset 0 0 0 2px var(--loss), var(--shadow); }
+  .app-message button { flex-shrink: 0; }
+  @media (max-width: 30rem) {
+    .app-message { flex-wrap: wrap; }
+    .app-message > [role="status"] { flex-basis: 100%; }
+  }
+
+  @media (max-width: 60rem) {
+    .topbar { padding: env(safe-area-inset-top, 0px) var(--s2) 0; gap: var(--s2); }
+    .app-bar { gap: var(--s3); }
+  }
+  @media (max-width: 38rem) {
+    .app-bar { justify-content: center; }
+    .app-bar .brand { display: none; }
+    .app-bar nav { width: 100%; justify-content: space-around; }
+    .app-bar nav > a, .nav-more > summary { flex-direction: column; gap: .1rem; min-height: 3rem; padding: .25rem; font-size: .8rem; }
+    .app-bar nav > a { flex: 1; }
+    .nav-more { flex: 1; }
+    .nav-more > summary { flex-direction: column-reverse; }
+  }
+  @media (max-height: 30rem) {
+    .app-bar { position: relative; }
+    html:has(.app-bar) { scroll-padding-top: .5rem; }
+  }
+  @media (max-width: 40rem) {
+    input, select, textarea, button { font-size: 16px; }
+    main { padding: var(--s2) max(var(--s2), env(safe-area-inset-right)) var(--s6) max(var(--s2), env(safe-area-inset-left)); }
+    details.q > summary { width: 2.5rem; height: 2.5rem; box-shadow: none; }
+    details.q > summary::after { content: ""; position: absolute; inset: .375rem; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--line-2); }
+    details.q[open] > .q-body { position: fixed; inset: auto var(--s2) calc(var(--s2) + env(safe-area-inset-bottom, 0px)) var(--s2); top: auto; width: auto; max-height: 60vh; }
+    .cp { min-height: 2.75rem; }
+    button, .btn, button.small { min-height: 2.5rem; }
+    button.linkish { min-height: 2.5rem; }
+  }
+
+  /* Until the cockpit, Items & bank and Data health move to the row components: their old class
+     and token names, drawn with the new tokens. Delete with those templates' old markup. */
+  :root {
+    --surface: var(--panel); --head: var(--raised); --row2: var(--raised); --well: var(--raised); --track: var(--line);
+    --edge-dark: var(--line-2); --edge-light: var(--line); --title: var(--fg); --value: var(--fg); --link: var(--act);
+    --ok: var(--gain); --err: var(--loss); --good-bg: color-mix(in srgb, var(--gain) 14%, var(--panel)); --bad-bg: color-mix(in srgb, var(--loss) 14%, var(--panel));
+    --badge: var(--warn-bg); --badge-fg: var(--warn); --sel: var(--raised); --sel-edge: var(--edge);
+    --buy: var(--chip-fg); --buy-bg: var(--chip-bg); --sell: var(--chip-fg); --sell-bg: var(--chip-bg); --run: var(--muted); --done: var(--act);
+  }
+  header + .strip { padding: var(--s1) var(--s4); background: var(--panel); border-bottom: 1px solid var(--line); }
+  .badge { display: inline-block; margin: 0 .25rem .15rem 0; padding: 0 .375rem; border-radius: var(--r1); background: var(--warn-bg); color: var(--warn); font-size: var(--t-xs); font-weight: 600; line-height: 1.25rem; white-space: nowrap; }
+  .badge.good { background: transparent; color: var(--gain); box-shadow: inset 0 0 0 1px currentColor; }
+  .badge.bad { background: transparent; color: var(--loss); box-shadow: inset 0 0 0 1px currentColor; }
+  .badge.quiet { background: var(--chip-bg); color: var(--chip-fg); }
+  .v { display: inline-flex; align-items: center; gap: .3rem; padding: 0 .45rem; font-size: var(--t-sm); font-weight: 700; line-height: 1.4rem; white-space: nowrap; border-radius: var(--r1); }
+  .v.ok { color: var(--muted); font-weight: 550; padding-left: 0; }
+  .v.attn { background: var(--warn-bg); color: var(--warn); }
+  .v.done { background: var(--act-fill); color: var(--act-ink); }
+  .v.bad { color: var(--loss); box-shadow: inset 0 0 0 1px currentColor; }
+  .v.guess { color: var(--muted); box-shadow: inset 0 0 0 1px var(--line-2); font-weight: 600; }
+  .v.guess.yes { color: var(--fg); box-shadow: inset 0 0 0 1px var(--fg); }
+  .inline { display: flex; flex-wrap: wrap; gap: .35rem .5rem; align-items: center; margin: 0; }
+  .inline label { display: flex; gap: .3rem; align-items: center; }
+  button.secondary { color: var(--muted); }
+  details.why ul { margin: .3rem 0; padding-left: 1.1rem; font-size: var(--t-sm); max-width: 40rem; }
+  main > table, main > .scroll > table, :is(main, #positions-offers) > section > .scroll > table, main > section > table { background: var(--panel); margin-bottom: var(--s4); }
+  main > .scroll, :is(main, #positions-offers) > section > .scroll { margin-bottom: var(--s4); }
+  @media (max-width: 40rem) {
+    main > table { display: block; max-width: 100%; overflow-x: auto; }
+    table:is(.offers, .positions, .buy-limits), table:is(.offers, .positions, .buy-limits) tbody, table:is(.offers, .positions, .buy-limits) tr { display: block; width: 100%; }
+    table:is(.offers, .positions, .buy-limits) thead { display: none; }
+    table:is(.offers, .positions, .buy-limits) tr { border: 1px solid var(--line); margin-bottom: .75rem; padding: .4rem .65rem; }
+    table:is(.offers, .positions, .buy-limits) td { display: flex; justify-content: space-between; gap: 1rem; text-align: right; border: 0; padding: .25rem 0; white-space: normal; }
+    table:is(.offers, .positions, .buy-limits) td::before { content: attr(data-label); color: var(--muted); text-align: left; flex-shrink: 0; }
+    table:is(.offers, .positions, .buy-limits) td:first-child { display: block; text-align: left; font-weight: 600; }
+    table:is(.offers, .positions, .buy-limits) td:first-child::before { content: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+  {% block style %}{% endblock %}
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main-content">Skip to content</a>
+{% block topbar %}<header class="topbar app-bar">
+<a class="brand" href="/flip" aria-label="GE Advisor home"><img class="brand-mark" src="/static/icon-32.png" width="30" height="30" alt="">GE Advisor</a>
+<nav aria-label="Main navigation">
+  {%- set primary_pages = [('/flip', 'flip', 'Flip'), ('/market', 'market', 'Market'), ('/positions', 'positions', 'Items & bank'), ('/pnl', 'pnl', 'Profit')] %}
+  {%- for href, page, label in primary_pages %}
+  <a href="{{ href }}"{% if active_page == page %} aria-current="page"{% endif %}><svg class="i" aria-hidden="true"><use href="#i-nav-{{ page }}"/></svg>{{ label }}</a>
+  {%- endfor %}
+  <details class="nav-more">
+    <summary>More <svg class="i" aria-hidden="true"><use href="#i-chev"/></svg></summary>
+    <div class="nav-menu">
+      {%- set more_pages = [('/connect', 'connect', 'Connect')] %}
+      {%- if request.scope.get('state', {}).get('public_accounts') %}{% set more_pages = more_pages + [('/access', 'account', 'Account / Pair')] %}{% endif %}
+      {%- for href, page, label in more_pages + [('/quality', 'quality', 'Data health'), ('/calibration', 'calibration', 'Calibration')] %}
+      <a href="{{ href }}"{% if active_page == page %} aria-current="page"{% endif %}>{{ label }}</a>
+      {%- endfor %}
+    </div>
+  </details>
+</nav>
+</header>{% endblock %}
+{% block strip %}{% endblock %}
+<main id="main-content" tabindex="-1">
+{% if sync_dashboard and request.scope.get('state', {}).get('public_accounts') %}
+<p id="ge-sync-access" class="banner info" hidden><span id="ge-sync-message" role="status"></span> <button id="ge-sync-resume" type="button" hidden>Resume GE Bridge folder access</button> <a href="/connect">Connection details</a></p>
+{% endif %}
+{% block content %}{% endblock %}
+</main>
+<div id="app-message" class="app-message" hidden><span role="status" aria-live="polite"></span><button type="button" class="small" id="app-action" hidden></button><button type="button" class="small" id="app-dismiss" aria-label="Dismiss message" onclick="dismissAppMessage()">Dismiss</button></div>
+<div id="copy-live" class="sr" role="status" aria-live="polite"></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8L3 12Z"/><circle cx="7.5" cy="8.5" r="1.2"/></symbol>
+  <symbol id="i-hold" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol>
+  <symbol id="i-guess" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-in" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+  <symbol id="i-collect" viewBox="0 0 24 24"><path d="M12 3v10M8 9l4 4 4-4"/><path d="M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+  <symbol id="i-buy" viewBox="0 0 24 24"><path d="M6 8h12l1 12H5L6 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></symbol>
+  <symbol id="i-cancel" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/></symbol>
+  <symbol id="i-live" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><path d="M6.3 6.3a8 8 0 0 0 0 11.4M17.7 6.3a8 8 0 0 1 0 11.4"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4"/><path d="m15 8 4 4-4 4M19 12H9"/></symbol>
+  <symbol id="i-stale" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/></symbol>
+  <symbol id="i-coins" viewBox="0 0 24 24"><ellipse cx="12" cy="7" rx="7" ry="3"/><path d="M5 7v5c0 1.7 3.1 3 7 3s7-1.3 7-3V7"/><path d="M5 12v5c0 1.7 3.1 3 7 3s7-1.3 7-3v-5"/></symbol>
+  <symbol id="i-slots" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-trend-up" viewBox="0 0 24 24"><path d="m4 16 5-5 4 4 7-8"/><path d="M15 7h5v5"/></symbol>
+  <symbol id="i-trend-down" viewBox="0 0 24 24"><path d="m4 8 5 5 4-4 7 8"/><path d="M15 17h5v-5"/></symbol>
+  <symbol id="i-item" viewBox="0 0 24 24"><path d="m3 8 9-5 9 5v8l-9 5-9-5V8Z"/><path d="m3 8 9 5 9-5M12 13v8"/></symbol>
+  <symbol id="i-nav-flip" viewBox="0 0 24 24"><path d="M6 8h13l-3-3M18 16H5l3 3"/></symbol>
+  <symbol id="i-nav-pnl" viewBox="0 0 24 24"><path d="M4 19V5M4 19h16"/><path d="m7 15 4-4 3 3 5-6"/></symbol>
+  <symbol id="i-nav-market" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></symbol>
+  <symbol id="i-nav-positions" viewBox="0 0 24 24"><path d="m3 8 9-5 9 5v8l-9 5-9-5V8Z"/><path d="m3 8 9 5 9-5M12 13v8"/></symbol>
+  <symbol id="i-nav-calibration" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+  <symbol id="i-nav-quality" viewBox="0 0 24 24"><path d="M3 12h4l2-6 4 12 2-6h6"/></symbol>
+  <symbol id="i-nav-connect" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0V8ZM12 16v5"/></symbol>
+  <symbol id="i-nav-account" viewBox="0 0 24 24"><rect x="3" y="5" width="11" height="14" rx="2"/><rect x="16" y="9" width="5" height="10" rx="1.5"/><path d="M7.5 16h2"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3Z"/><path d="M12 10v4M12 17v.5"/></symbol>
+</svg>
+{% if sync_dashboard and request.scope.get('state', {}).get('public_accounts') %}
+<script type="module" id="ge-dashboard-sync" src="/static/connect.js"></script>
+{% endif %}
+{% block scripts %}{% endblock %}
+</body>
+</html>

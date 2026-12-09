@@ -1,0 +1,33 @@
+{#- Bank items selling well above their usual price, worth at least 0.1% of the bankroll.
+    Context: bank (cockpit.Cockpit.bank), market, now, qs. -#}
+{% set item_url = item_url if item_url is defined else item_icon.lookup() %}
+{% from "_pic.html" import item_pic %}
+{% from "_holding_watch.html" import keep_checkbox %}
+{% from "_macros.html" import copy, help %}
+<section class="panel" id="bank" data-section="bank" hx-get="/flip/section/bank{{ qs }}" hx-trigger="cockpit-refresh" hx-swap="morph:outerHTML" hx-ext="morph" aria-labelledby="bank-h"{{ ' hidden' if not bank.snapshot }}>
+  {#- Folded by default: a chance to sell, not part of the session's flow. The summary keeps the count
+      and what selling them all would bring after tax. -#}
+  <details class="fold" id="bank-fold">
+  <summary class="ph"><h2 id="bank-h">Bank: selling high</h2>{{ updating_marker('bank') }}
+    {%- if bank.snapshot %}<p class="sum">{% if market.stale %}Paused while prices are stale{% else %}<b>{{ bank.rows|length }}</b> item{{ '' if bank.rows|length == 1 else 's' }} above their usual price{% if bank.rows %} · <b title="{{ bank.rows|sum(attribute='proceeds')|gp }} gp">{{ bank.rows|sum(attribute='proceeds')|gpk }}</b> after tax{% endif %}{% endif %} · bank seen {{ (now - bank.snapshot.saved_at)|span }} ago{% if bank.hidden %} · <span title="Worth under {{ bank.floor|gp }} gp, 0.1% of your bankroll">{{ bank.hidden }} smaller hidden</span>{% endif %}</p>{% endif %}
+    <svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg>
+  </summary>
+  <div class="panel-tools">{% call help('bank items') %}<p>Items in your last bank snapshot selling at least 20% above their typical price (the median hourly buyer price over the last seven days, without the last three hours), worth at least 0.1% of your bankroll after tax. Check you still have them; buying back later can cost more.</p>{% endcall %}</div>
+  {%- if bank.rows and not market.stale %}
+  <table class="grid bank">
+    <thead><tr><th>Item</th><th class="n">Qty</th><th class="n">Usual</th><th class="n">Now</th><th class="n">Above usual</th><th class="n">Sell at</th><th class="n">After tax</th></tr></thead>
+    {%- for r in bank.rows %}
+    <tbody id="bank-{{ r.item_id }}"><tr class="row">
+      <td class="c-item">{{ item_pic(r.item_id, item_url) }}<a class="name" href="{{ flip_item_href(r.item_id, query, 'bank-' ~ r.item_id) }}">{{ r.name }}</a></td>
+      <td class="c-qty n">{{ copy(r.qty, 'Qty', r.name) }}</td>
+      <td class="c-usual n" data-label="Usual">{{ r.usual|gp }}</td>
+      <td class="c-now n" data-label="Now">{{ r.ask|gp }}</td>
+      <td class="c-gain n" data-label="Above usual"><span class="pos">+{{ (r.increase * 100)|round|int }}%</span></td>
+      <td class="c-sell n">{{ copy(r.ask, 'Sell at', r.name) }} {{ keep_checkbox(r) }}</td>
+      <td class="c-proc n" data-label="After tax"><span title="{{ r.proceeds|gp }} gp">{{ r.proceeds|gpk }}</span></td>
+    </tr></tbody>
+    {%- endfor %}
+  </table>
+  {%- endif %}
+  </details>
+</section>

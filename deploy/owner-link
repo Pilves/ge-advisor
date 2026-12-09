@@ -1,0 +1,17 @@
+#!/bin/sh
+# Create a one-use link to the historical owner's account on must.
+set -eu
+umask 077
+private="${XDG_DATA_HOME:-$HOME/.local/share}/ge-advisor/owner"
+mkdir -p "$private"
+link=$(mktemp "$private/setup-XXXXXXXX.txt")
+trap 'rm -f -- "$link"' EXIT
+compose=$(dirname "$0")/../compose.yaml
+docker compose -p osrs-flipper -f "$compose" exec -T ge-public sh -ec '
+    dir=$(mktemp -d /dev/shm/ge-owner.XXXXXXXX)
+    trap '\''rm -r -- "$dir"'\'' EXIT
+    /app/.venv/bin/python -m ge_advisor.accounts owner-claim --origin "$GE_PUBLIC_ORIGIN" --output "$dir/link" >/dev/null
+    cat "$dir/link"
+' > "$link"
+trap - EXIT
+echo "Open the link in $link on your RuneLite PC within 30 minutes."

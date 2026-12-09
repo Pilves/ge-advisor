@@ -1,0 +1,10 @@
+[Unit]
+Description=Check and apply the latest ge-advisor main revision
+
+[Service]
+Type=oneshot
+UMask=0077
+Nice=10
+EnvironmentFile=-%h/.config/ge-advisor/release.env
+ExecStart=%h/.local/bin/ge-advisor-update
+TimeoutStartSec=45min

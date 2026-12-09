@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+{% set active_page = 'quality' %}
+{% block title %}Data health{% endblock %}
+{% block style %}
+  .health-head p { margin-top: .25rem; color: var(--muted); }
+  .health-panel { background: var(--panel); border: 1px solid var(--line); border-radius: .8rem; padding: clamp(.75rem, 2vw, 1.5rem); margin: 1rem 0; min-width: 0; }
+  .health-panel > h2 { margin: 0 0 .75rem; }
+  .health-panel h3 { margin-top: 1.5rem; }
+  .health-panel .scroll { overflow-x: auto; }
+
+  .pipe .sub, dl.link .sub { display: block; font-size: .78rem; color: var(--muted); }
+  .pipe td { white-space: nowrap; }
+  .pipe td.why { white-space: normal; min-width: 12rem; }
+  .badge.fresh { background: var(--good-bg); color: var(--ok); }
+  .badge.late { background: var(--badge); color: var(--badge-fg); }
+  .badge.stale { background: var(--bad-bg); color: var(--err); }
+  .badge.none { background: var(--head); color: var(--muted); }
+  dl.link { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; margin: 0 0 1rem; max-width: 60rem; font-size: .9rem; }
+  dl.link dt { color: var(--muted); }
+  dl.link dd { margin: 0; }
+  .lines { max-width: 60rem; margin-bottom: 1rem; }
+  .line { display: grid; grid-template-columns: 8.5rem 1fr; align-items: center; gap: .6rem; }
+  .line svg { display: block; width: 100%; height: 1.1rem; background: var(--well); box-shadow: inset 0 0 0 1px var(--line); }
+  .line .data { fill: var(--fg); } .line .seen { fill: var(--muted); opacity: .6; }
+  .axis { display: flex; justify-content: space-between; margin-left: 9.1rem; font-size: .75rem; color: var(--muted); }
+  @media (max-width: 40rem) {
+    .pipe, .pipe tbody, .pipe tr { display: block; width: 100%; }
+    .pipe thead { display: none; }
+    .pipe tr { border: 1px solid var(--line); margin-bottom: .6rem; padding: .35rem .6rem; }
+    .pipe td { display: flex; justify-content: space-between; gap: 1rem; border: 0; padding: .2rem 0; white-space: normal; text-align: right; }
+    .pipe td::before { content: attr(data-label); color: var(--muted); text-align: left; flex-shrink: 0; }
+    .pipe td:first-child { display: block; text-align: left; }
+    .pipe td:first-child::before { content: none; }
+    dl.link { grid-template-columns: 1fr; gap: 0; }
+    dl.link dd { margin-bottom: .45rem; }
+    .line { grid-template-columns: 1fr; gap: .1rem; margin-bottom: .3rem; }
+    .axis { margin-left: 0; }
+  }
+{% endblock %}
+{% block content %}
+<header class="health-head"><h1>Data health</h1>
+<p>Generated {{ r.generated_at|ts }}. Times in {{ tz }}. Only settled buckets are expected.</p></header>
+
+{# The pipeline: when each feed last synced, what is due next, and what failed. -#}
+{%- macro when(ts) %}{% if ts is none %}never{% else %}{{ ts|clocks }} · <span data-since="{{ ts }}">{{ (p.now - ts)|ago }}</span> ago{% endif %}{% endmacro %}
+<section class="health-panel" aria-labelledby="pipeline" data-now="{{ p.now }}"><h2 id="pipeline">Pipeline</h2>
+<div class="scroll"><table class="pipe">
+  <thead><tr><th>Feed</th><th>State</th><th>Last sync</th><th>Data from</th><th>Next due</th><th>Cadence</th><th>Last failure</th></tr></thead>
+  <tbody>
+  {%- for row in p.rows %}
+  {%- set f = row.feed %}
+  <tr>
+    <td data-label="Feed"><b>{{ row.name }}</b><span class="sub">{{ row.source }}</span></td>
+    <td data-label="State"><span><span class="badge {{ row.state }}">{{ {'fresh': 'fresh', 'late': 'late', 'stale': 'stale', 'none': 'no data'}[row.state] }}</span>{% if row.key == 'game' and p.ge and not p.ge.logged_in %} <span class="badge quiet">logged out</span>{% endif %}</span></td>
+    <td data-label="Last sync"><span>{{ when(f.synced) }}</span></td>
+    <td data-label="Data from">{% if f.data_at is none %}–{% else %}{{ f.data_at|clocks }}{% endif %}</td>
+    <td data-label="Next due"><span>{% if f.due is none %}–{% elif f.due >= p.now %}{{ f.due|clocks }} (in {{ (f.due - p.now)|ago }}){% else %}{{ f.due|clocks }} ({{ (p.now - f.due)|ago }} overdue){% endif %}</span></td>
+    <td data-label="Cadence" class="why"><span>{{ row.cadence }}{% if f.stale_at is not none %}<span class="sub">stale from {{ f.stale_at|clocks }}</span>{% endif %}</span></td>
+    <td data-label="Last failure" class="why"><span>{% if row.failure %}{% if row.failure.at %}{{ row.failure.at|clocks }}: {% endif %}{{ row.failure.error }}{% else %}none{% endif %}</span></td>
+  </tr>
+  {%- endfor %}
+  </tbody>
+</table></div>
+
+<h3>Game link</h3>
+<dl class="link">
+  <dt>Stream</dt>
+  <dd>{% if p.stream_up %}<span class="badge fresh">connected</span>{% if p.stream.since %} since {{ p.stream.since|clocks }} ({{ (p.now - p.stream.since)|ago }}){% endif %}; heartbeat every {{ p.stream.every }} s, last <span data-since="{{ p.stream.at }}">{{ (p.now - p.stream.at)|ago }}</span> ago
+      {%- elif p.stream %}<span class="badge stale">down</span>{% if p.stream.error %} {{ p.stream.error }}{% endif %}{% if p.stream.error_at %}, since {{ p.stream.error_at|clocks }}{% endif %}; last report <span data-since="{{ p.stream.at }}">{{ (p.now - p.stream.at)|ago }}</span> ago
+      {%- else %}<span class="badge none">no report</span> since this app started{% endif %}</dd>
+  <dt>Timer</dt>
+  <dd>{% if p.timer %}{% if p.timer_up %}{{ 'standing by: the stream carries the game state' if p.stream_up else 'carrying the game state' }}{% else %}<span class="badge late">{{ 'silent' if p.timer.ok else 'failing' }}</span>{% endif %}; last check <span data-since="{{ p.timer.at }}">{{ (p.now - p.timer.at)|ago }}</span> ago{% if p.timer.read_at %}, last read of bench {{ p.timer.read_at|clocks }}{% endif %}{% if p.timer.error %}; last error {{ p.timer.error }}{% if p.timer.error_at %} at {{ p.timer.error_at|clocks }}{% endif %}{% endif %}
+      {%- else %}<span class="badge none">no report</span> since this app started{% endif %}{% if p.fu_checked %}<span class="sub">Flipping Utilities slots last received {{ p.fu_checked|clocks }}</span>{% endif %}</dd>
+  <dt>Event log</dt>
+  <dd>{% if p.cursor %}read to byte {{ p.cursor.byte_offset|gp }}{% if p.cursor.covered_to %}; complete up to {{ p.cursor.covered_to|clocks }} (<span data-since="{{ p.cursor.covered_to }}">{{ (p.now - p.cursor.covered_to)|ago }}</span> behind){% endif %}; {{ p.cursor.skipped_lines|gp }} line{{ '' if p.cursor.skipped_lines == 1 else 's' }} skipped; {{ 'the trade ledger is current' if p.ledger_current else 'the trade ledger falls back to snapshots until the log catches up' }}{% if p.last_event %}<span class="sub">last event {{ p.last_event.t|clocks }} ({{ p.last_event.type }})</span>{% endif %}{% else %}not read yet{% endif %}</dd>
+  <dt>Bank</dt>
+  <dd>{% if p.ge and p.ge.bank_seen %}seen in game {{ p.ge.bank_seen|clocks }} (<span data-since="{{ p.ge.bank_seen }}">{{ (p.now - p.ge.bank_seen)|ago }}</span> ago); bank cash counts for {{ (p.bank_stale_after // 60) }} m{% else %}not seen in game{% endif %}{% if p.bank %}<span class="sub">Bank Memory list from {{ p.bank.saved_at|clocks }}, received {{ p.bank.checked_at|clocks }}</span>{% endif %}</dd>
+</dl>
+
+<h3>Last hour</h3>
+<div class="lines" aria-label="Arrivals per feed over the last hour">
+  {%- for line in p.timeline %}
+  <div class="line"><span class="small">{{ line.name }}</span><svg viewBox="0 0 600 16" preserveAspectRatio="none" role="img" aria-label="{{ line.name }}: {{ line.ticks|length }} arrivals">
+    {%- for x, data in line.ticks %}<rect class="{{ 'data' if data else 'seen' }}" x="{{ x }}" y="{{ 1 if data else 5 }}" width="2" height="{{ 14 if data else 6 }}"/>{% endfor -%}
+  </svg></div>
+  {%- endfor %}
+  <div class="axis"><span>{{ p.since|clock }}</span><span>{{ (p.since + 900)|clock }}</span><span>{{ (p.since + 1800)|clock }}</span><span>{{ (p.since + 2700)|clock }}</span><span>now</span></div>
+  <p class="small muted">Tall marks brought new data; short ones confirmed what was stored. Price buckets come from the fetch log; the rest is kept since the app started.</p>
+</div>
+</section>
+
+<section class="health-panel" aria-label="Bucket coverage"><h2>Buckets</h2>
+<div class="scroll"><table>
+  <thead>
+  <tr>
+    <th>Endpoint</th><th>Expected range</th><th>Expected</th><th>Fetched</th><th>Missing</th>
+    <th>Settled empty</th><th>Suspect (&lt; {{ (r.suspect_share * 100)|round|int }}% of trailing median items)</th>
+    <th>Revised rows</th>
+  </tr>
+  </thead>
+  {% for e in r.endpoints %}
+  <tr>
+    <td>/{{ e.endpoint }}</td>
+    <td>{% if e.expected %}{{ e.start|ts }} – {{ e.end|ts }}{% else %}none yet{% endif %}</td>
+    <td class="n">{{ e.expected }}</td>
+    <td class="n">{{ e.fetched }}</td>
+    <td>
+      {{ e.missing }}
+      {% for g in e.missing_ranges %}<br>{{ g.first|ts }}{% if g.count > 1 %} – {{ g.last|ts }} ({{ g.count }}){% endif %}{% endfor %}
+    </td>
+    <td>
+      {% for g in e.empty_ranges %}{{ g.first|ts }}{% if g.count > 1 %} – {{ g.last|ts }} ({{ g.count }}){% endif %}<br>{% else %}none{% endfor %}
+    </td>
+    <td>
+      {% for s in e.suspect %}{{ s.ts|ts }}: {{ s.n_items }} items vs {{ s.median|round|int }}<br>{% else %}none{% endfor %}
+    </td>
+    <td>
+      {{ e.revisions }}
+      {% for w in e.worst_revisions %}<br>{{ w.ts|ts }}: {{ w.revised }} of {{ w.n_items }}{% endfor %}
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+
+</div></section>
+<section class="health-panel" aria-label="Latest prices"><h2>/latest</h2>
+<div class="scroll"><table>
+  <thead><tr><th>Last success</th><th>Items</th><th>Newest print older than 24 h</th></tr></thead>
+  <tr>
+    <td>{% if r.latest.age_s is none %}never{% else %}{{ r.latest.age_s|age }} ago{% endif %}</td>
+    <td class="n">{{ r.latest.n_items }}</td>
+    <td class="n">
+      {{ r.latest.stale_24h }}{% if r.latest.stale_share is not none %} ({{ '%.1f'|format(r.latest.stale_share * 100) }}%){% endif %}
+    </td>
+  </tr>
+</table></div>
+
+<p>{{ r.duplicates }}</p></section>
+{% endblock %}

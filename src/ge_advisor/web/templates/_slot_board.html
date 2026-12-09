@@ -1,0 +1,43 @@
+{#- GE slots from the latest GE Bridge snapshot, one call each. Context: slot_board (see
+    trade_log.slot_board), ge, now. Plain markup; every fact is in the entry dicts. -#}
+{% if slot_board %}
+{% set item_url = item_url if item_url is defined else item_icon.lookup() %}
+{% from "_pic.html" import item_pic %}
+<section id="slot-board" aria-labelledby="slot-board-heading">
+<h2 id="slot-board-heading">Your GE offers</h2>
+<p class="small muted">From GE Bridge, {{ slot_board[0].snapshot_age_s|age }} old{% if not slot_board[0].live %}: you are offline or the snapshot is stale, so offers may have filled since. Fill estimates below are guesses from market activity, not observations{% endif %}.</p>
+<div class="scroll"><table class="slot-board" aria-labelledby="slot-board-heading">
+<thead><tr><th>Slot</th><th>Item</th><th>Offer</th><th class="n">Filled</th><th class="n">Average price</th><th>Open for</th><th>Next step</th></tr></thead>
+<tbody>
+{% for s in slot_board %}<tr data-slot="{{ s.slot }}" data-verdict="{{ s.verdict }}" id="offer-{{ s.slot }}-{{ s.item_id }}">
+<td data-label="Slot">{{ s.slot + 1 }}</td>
+<td class="inventory-item"><span class="item-label">{{ item_pic(s.item_id, item_url) }}{% if s.catalogued %}<a href="{{ item_href(s.item_id, '/positions#offer-' ~ s.slot ~ '-' ~ s.item_id) }}">{{ s.name }}</a>{% else %}{{ s.name }}{% endif %}</span></td>
+<td data-label="Offer">{{ 'Buy' if s.side == 'buy' else 'Sell' }} {{ s.qty|gp }} at {{ s.price|gp }} gp</td>
+<td class="n" data-label="Filled">{{ s.filled|gp }} of {{ s.qty|gp }}</td>
+<td class="n" data-label="Average price">{% if s.avg_price is not none %}{{ s.avg_price|gp }} gp{% else %}—{% endif %}</td>
+<td data-label="Open for">{% if s.age_s is not none %}{{ s.age_s|age }}{% else %}—{% endif %}</td>
+<td class="inventory-wide" data-label="Next step">
+{%- if s.verdict == 'personal_buy' %}Leave bond purchase at {{ s.price|gp }} gp
+{%- elif s.verdict == 'filling' %}Filling: keep{% if s.idle_s is not none %} (last fill {{ s.idle_s|span }} ago){% endif %}{% if s.unit_profit is not none %}, {{ s.unit_profit|gp }} gp each after tax{% endif %}
+{%- elif s.verdict == 'at_market' %}At market: keep{% if s.unit_profit is not none %} ({{ s.unit_profit|gp }} gp each after tax){% endif %}
+{%- elif s.verdict == 'behind' %}Behind: {{ 'raise' if s.side == 'buy' else 'lower' }} to {{ s.action_price|gp }} gp{% if s.side == 'buy' and s.action_qty < s.remaining %} for {{ s.action_qty|gp }} units{% endif %}{% if s.unit_profit is not none %} ({{ s.unit_profit|gp }} gp each after tax){% endif %}
+{%- elif s.verdict == 'cut' %}Cut: lower to {{ s.action_price|gp }} gp, loses {{ (-s.total_gp)|gp }} gp (break-even {{ s.break_even|gp }} gp; {{ s.note }})
+{%- elif s.verdict == 'hold' %}Hold: {% if s.action == 'reprice' %}lower to {{ s.action_price|gp }} gp, your break-even{% else %}keep {{ s.price|gp }} gp{% if s.break_even is not none %} (break-even {{ s.break_even|gp }} gp){% endif %}{% endif %}; {% if s.market is not none %}the market is at {{ s.market|gp }} gp, and {% endif %}{{ s.note }}
+{%- elif s.verdict == 'no_margin' %}No margin: cancel; at {{ s.action_price|gp }} gp it would make {{ s.unit_profit|gp }} gp each{% if s.note %} ({{ s.note }}){% endif %}
+{%- elif s.verdict == 'dead' %}Dead: free this slot (no fill in {{ s.idle_s|span }})
+{%- elif s.verdict == 'bank' %}Take off: cancel and keep the rest ({{ s.note }})
+{%- elif s.verdict == 'window_over' %}Window over: cancel; frees {% if s.collected_gp is none %}at least {% endif %}{{ s.collect_gp|gp }} gp (the overnight pick's buy window has ended)
+{%- elif s.verdict == 'life_over' %}Timed out: cancel; frees {% if s.collected_gp is none %}at least {% endif %}{{ s.collect_gp|gp }} gp for the next pick (no fill in {{ s.idle_s|span }})
+{%- elif s.verdict == 'no_trades' %}No trades lately: wait
+{%- elif s.verdict in ('buy_complete', 'sell_complete') and s.collect_gp is none %}Check the collection box (balance unknown)
+{%- elif s.verdict == 'buy_complete' %}Bought: collect {{ s.collect_qty|gp }}{% if s.collect_gp %} and {{ s.collect_gp|gp }} gp{% endif %}{% if s.action == 'list' %}, sell at {{ s.action_price|gp }} gp ({% if s.basis in ('planned', 'market') %}{{ {'planned': 'the ask this buy was planned at', 'market': '15-min price'}[s.basis] }}; {% endif %}{% if s.total_gp is not none and s.total_gp < 0 %}loses {{ (-s.total_gp)|gp }} gp{% else %}{{ s.unit_profit|gp }} gp each after tax{% endif %}; break-even {{ s.break_even|gp }} gp{% if s.note %}; {{ s.note }}{% endif %}){% endif %}
+{%- elif s.verdict == 'sell_complete' %}Sold: collect {% if s.collect_minimum %}at least {% endif %}{{ s.collect_gp|gp }} gp{% if s.collect_qty %} and {{ s.collect_qty|gp }} unsold{% endif %}{% if s.realised_profit_gp is not none %} (flip profit {{ s.realised_profit_gp|gp }} gp){% endif %}
+{%- elif s.verdict == 'stale' %}Prices stale
+{%- else %}Offer price unknown{% endif %}
+{%- if s.probable_fill %}<div class="small muted">Estimate while offline: {{ {'likely_filled': 'probably filled', 'partly': 'probably partly filled', 'unlikely': 'probably not filled', 'unknown': 'unknown (market data incomplete)'}[s.probable_fill.estimate] }}</div>{% endif %}
+{%- if s.reasons %}<details class="small"><summary>Why</summary><ul>{% for r in s.reasons %}<li>{{ r }}</li>{% endfor %}</ul></details>{% endif %}
+</td>
+</tr>{% endfor %}
+</tbody></table></div>
+</section>
+{% endif %}

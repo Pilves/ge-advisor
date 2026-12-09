@@ -1,0 +1,8 @@
+{#- Item with picture: the one slot every row kind uses (to join _macros.html with the cockpit's row macros). The picture is decoration and the name beside it is the label, so the slot is hidden
+    from assistive tech. `item_icon` gives the wiki's URL or none; the visitor's browser loads
+    it, the app never does. Fixed size, so nothing shifts when it arrives; a missing or failed
+    picture leaves the neutral placeholder (base.html swaps it in once, no retry). -#}
+{% macro item_pic(item_id, lookup=item_icon) -%}
+{%- set url = lookup(item_id) -%}
+<span class="pic" aria-hidden="true">{% if url %}<img src="{{ url }}" alt="" width="30" height="30" loading="lazy" decoding="async" referrerpolicy="no-referrer">{% else %}<svg class="i"><use href="#i-item"/></svg>{% endif %}</span>
+{%- endmacro %}

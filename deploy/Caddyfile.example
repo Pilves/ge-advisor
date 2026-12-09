@@ -1,0 +1,17 @@
+# A gateway for the public service (port 8711). Replace the host name and the upstream address.
+http://flipping.example.com {
+    header Cache-Control "no-store"
+    redir https://flipping.example.com{uri} 308
+}
+
+https://flipping.example.com {
+    header Strict-Transport-Security "max-age=31536000"
+    # X-GE-Client is the client address behind the app's signup limit (GE_CLIENT_ADDRESS_HEADER).
+    # Always overwrite it here, so a visitor cannot supply it. This example sits behind Cloudflare
+    # and passes on the address Cloudflare reports; without Cloudflare use {remote_host} instead.
+    # If visitors can reach this gateway directly, they can forge CF-Connecting-IP, and are then
+    # held only by the app's service-wide limit.
+    reverse_proxy http://127.0.0.1:8711 {
+        header_up X-GE-Client {http.request.header.CF-Connecting-IP}
+    }
+}

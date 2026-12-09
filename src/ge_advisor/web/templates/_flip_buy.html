@@ -1,0 +1,106 @@
+{#- Buy now: the plan for the free slots (or, with every slot taken, the next-up picks), volume
+    flips, then more ideas (collapsed). Context: rows / ideas / volume_flips (cockpit.offer_view
+    dicts with `tags`), next_up (cockpit.next_up_budget, or none), update_day, meta,
+    reason (cockpit.empty_reason), test (bid_test.status), budget, market, params, query, qs. -#}
+{% set item_url = item_url if item_url is defined else item_icon.lookup() %}
+{% from "_pic.html" import item_pic %}
+{% from "_macros.html" import copy, help, flag_tags, offer_cells, why_panel %}
+{%- set session = (params.horizon_h * 3600)|span %}
+{%- set trades = last_trades((rows + volume_flips)|map(attribute='item_id')) %}
+<section class="panel" id="buy" data-section="buy"{% if withdrawn_buy_quotes %} data-buy-quotes-verified="1"{% endif %}{% if buy_funding_pending %} data-buy-funding-pending="1"{% elif budget.source == 'live' and not next_up %} data-required-gp="{{ buy_required_gp }}" data-required-slots="{{ rows|length }}"{% endif %} data-game-at="{{ ge.saved_at if ge else 0 }}" data-market-at="{{ market.newest_ts or 0 }}" hx-get="/flip/section/buy{{ qs }}" hx-trigger="cockpit-refresh, conversion-changed from:body" hx-swap="morph:outerHTML" hx-ext="morph" aria-labelledby="buy-h">
+  <div class="ph"><h2 id="buy-h">Buy now</h2>{{ updating_marker('buy') }}
+    <p class="funding-note" role="status"{{ ' hidden' if not buy_funding_pending }}>{% if buy_snapshot_pending %}A buy offer changed. Waiting for GE Bridge to confirm your coins and slots.{% else %}Checking available coins and slots.{% endif %}</p>
+    {%- if not buy_funding_pending %}
+    {%- if withdrawn_buy_quotes %}<p role="status">Updating offers with current sale prices.</p>{% endif %}
+    {%- if rows and next_up %}
+    <p class="sum" data-next-up>{% if budget.reserved_slots %}<b>No free slots</b> ({{ budget.reserved_slots }} kept for selling){% else %}<b>Slots full</b>{% endif %}: next up when one frees, sized at <b title="{{ next_up.amount|gp }} gp">{{ next_up.amount|gpk }}</b> each ({% if next_up.source == 'free' and budget.freed %}<span title="{{ (next_up.amount - budget.freed)|gp }} gp">{{ (next_up.amount - budget.freed)|gpk }}</span> carried{{ ' after bid raises' if budget.get('raise_cash') }} + <span title="{{ budget.freed|gp }} gp">{{ budget.freed|gpk }}</span> from {{ budget.cancels }} bid{{ '' if budget.cancels == 1 else 's' }} to cancel{% else %}{{ {'free': 'your free cash', 'offer': 'your smallest open offer'}.get(next_up.source, 'your what-if budget') }}{% endif %})</p>
+    {%- elif rows %}
+    <p class="sum"><b>{{ rows|length }} offer{{ '' if rows|length == 1 else 's' }}</b> for {{ budget.slots }} {{ 'what-if ' if budget.source == 'manual' }}slot{{ '' if budget.slots == 1 else 's' }} · <span title="{{ meta.get('plan_capital', 0)|gp }} gp">{{ meta.get('plan_capital', 0)|gpk }}</span> of <span title="{{ budget.amount|gp }} gp">{{ budget.amount|gpk }}</span>{% if budget.freed %} (<span title="{{ (budget.amount - budget.freed)|gp }} gp">{{ (budget.amount - budget.freed)|gpk }}</span> carried{{ ' after bid raises' if budget.get('raise_cash') }} + <span title="{{ budget.freed|gp }} gp">{{ budget.freed|gpk }}</span> from {{ budget.cancels }} bid{{ '' if budget.cancels == 1 else 's' }} to cancel){% endif %} · <b class="pos" title="{{ rows|sum(attribute='lead')|gp }} gp">≈ {{ rows|sum(attribute='lead')|signed }}</b> in {{ session }} if sells rest · <span title="{{ rows|sum(attribute='profit_if_filled')|gp }} gp">{{ rows|sum(attribute='profit_if_filled')|signed }}</span> if all fill{% if budget.reserved_slots %} · {{ budget.reserved_slots }} slot{{ '' if budget.reserved_slots == 1 else 's' }} kept for selling{% endif %}</p>
+    {%- endif %}
+    {%- if budget.source == 'last_seen' and budget.as_of %}
+    <p class="sum" data-last-seen>From your account as last seen {{ (now - budget.as_of)|span }} ago: its offers and items stay</p>
+    {%- endif %}
+    {%- if update_day %}
+    <p class="sum" data-update-day>Weekly game update during this session: prices can jump.</p>
+    {%- endif %}
+    {% call help('Buy now') %}<p>One offer per free slot, ranked by the items expected to sell this session at these prices, with what is left listed rather than dumped. Each starts at an equal share of your cash; cash a buy limit leaves unused goes to the others. With every slot taken, the top picks show, sized for the next slot to free. Copy Buy, Sell and Qty into the GE.</p><p>Last trades are the most recent instant-sell and instant-buy for the item on the OSRS Wiki price feed, with how long ago each happened: what someone sold or bought at once, not an offer you can take. They update as new prices arrive and turn amber once older than 15 minutes; a dash means none is on record.</p><p>Profit in {{ session }} is the profit after the 2% tax on the items expected to sell within {{ session }} with your sell resting at the shown price, counted at the share of the quoted margin that fills of such items keep ({{ (params.retained_share_thin * 100)|round|int }}% thin, {{ (params.retained_share_mid * 100)|round|int }}% mid, {{ (params.retained_share_deep * 100)|round|int }}% deep, until your own round trips refine it); under it is the range 8 in 10 such picks ended in, counting units still unsold after 6 h at the instant-sell price. "If filled" in the details is the whole offer bought and sold at these prices.</p><p>Fill ≤ 5 min is how your own offers at a similar market pace did: the share that got a first fill within 5 minutes, from the event log, for the third of your bids (or asks) whose size against the volume trading at their price was most like this row's. Offers you cancelled or left at logout count until then. "est." marks the price curve's time instead, while your record is too short. A low bid is one most of the last hour's sellers traded well above: it fills only if someone dumps.</p>{% if test and test.assigning %}<p>A row's details, and a "price test" chip in More ideas, mark a bid placement test: for busy items the bid is, by the hour, 1 gp over the last instant-sell price as usual, at it, or 25 bp (at least 1 gp) under it. Copy the bid as shown, since only buys at exactly that price count; <a href="/calibration#bid-test">Calibration</a> shows how each placement fares.</p>{% endif %}{% endcall %}
+    {%- endif %}
+  </div>
+  <fieldset class="ticket-list" id="buy-tickets" aria-labelledby="buy-h"{{ ' disabled' if buy_funding_pending }}>
+  {%- if not buy_funding_pending %}
+  {% if budget.get('raise_cash') %}<p>{{ budget.raise_cash|gp }} gp of your carried coins is reserved for raising open bids.</p>{% endif %}
+  {%- if reason %}
+  <p class="empty" role="status" data-reason="{{ reason.code }}"><svg class="i" aria-hidden="true"><use href="#i-pause"/></svg><span>
+  {%- if reason.code == 'stale' %}<b>Paused.</b> Prices are {{ reason.age_s|span if reason.age_s is not none else 'missing' }} old, so there is no buy advice until the price feed catches up. <a href="/quality">Data health</a>
+  {%- elif reason.code == 'no_market' %}<b>No market data yet</b> from the last 6 hours. <a href="/quality">Data health</a>
+  {%- elif reason.code == 'no_cash' %}<b>Waiting</b> for GE Bridge to report the coins you carry.
+  {%- elif reason.code == 'no_slots' %}<b>No free slots</b>{% if reason.kept %}: {{ reason.kept }} kept for selling the items above{% endif %}.
+  {%- elif reason.code == 'no_budget' %}<b>No cash</b> to plan with.
+  {%- elif reason.code == 'history' %}<b>Not enough recent price history</b> yet for any item to pass. <a href="/quality">Data health</a>
+  {%- elif reason.code == 'filtered' %}<b>Nothing passed the checks</b>{% if reason.considered %} among {{ reason.considered|gp }} items{% endif %}:{% for r, n in reason.failures %} {{ n|gp }} {{ r }}{{ ';' if not loop.last else '.' }}{% endfor %} Cash did not limit this.
+  {%- elif reason.code == 'slot_cash' %}<b>Every passing item costs more than one slot's share of cash</b>{% if reason.slot_cash %} ({{ reason.slot_cash|gpk }}){% endif %}. Fewer slots give each more: <a href="/flip?slots=1{{ '&budget=' ~ query.budget if query.budget }}">plan one slot</a>.
+  {%- else %}<b>{{ reason.passed }} item{{ '' if reason.passed == 1 else 's' }} passed</b>, but none is expected to profit this session after unsold stock.{% endif %}
+  </span></p>
+  {%- endif %}
+  {%- if rows %}
+  <table class="grid plan compact">
+    <colgroup><col><col class="w-mkt"><col class="w-buy"><col class="w-sell"><col class="w-qty"><col class="w-profit"><col class="w-more"></colgroup>
+    <thead><tr><th>Item</th><th>Last trades</th><th class="n">Buy</th><th class="n">Sell</th><th class="n">Qty</th><th class="n">Profit in {{ session }}</th><th><span class="sr">Details</span></th></tr></thead>
+    {%- for o in rows %}
+    {%- set href = flip_item_href(o.item_id, query, 'plan-' ~ o.item_id) %}
+    <tbody id="plan-{{ o.item_id }}" data-exit-until="{{ o.exit_until }}"><tr class="row"{% if not next_up and budget.source == "live" and ge and ge.fresh and ge.logged_in and not market.stale %} data-next="buy"{% endif %}>{{ offer_cells(o, href, lookup=item_url, session=session, compact=true, trades=trades, now=now) }}
+      <td class="c-more"><button type="button" class="more-btn" aria-expanded="false" aria-controls="why-{{ o.item_id }}" data-why="why-{{ o.item_id }}"><span class="lbl">Why</span><svg class="i" aria-hidden="true"><use href="#i-chev"/></svg><span class="sr">Reasoning for {{ o.name }}</span></button></td>
+    </tr>
+    <tr class="detail" id="why-{{ o.item_id }}" hidden><td colspan="7">{{ why_panel(o, href, session=session, compact=true) }}</td></tr></tbody>
+    {%- endfor %}
+  </table>
+  {%- endif %}
+  {#- A volume flip with the same item, buy, sell and quantity as a Buy now row above says nothing new. -#}
+  {%- set shown = namespace(keys=[], flips=[]) %}
+  {%- for o in rows %}{% set shown.keys = shown.keys + ['%d/%d/%d/%d'|format(o.item_id, o.bid, o.ask, o.qty)] %}{% endfor %}
+  {%- for o in volume_flips if '%d/%d/%d/%d'|format(o.item_id, o.bid, o.ask, o.qty) not in shown.keys %}{% set shown.flips = shown.flips + [o] %}{% endfor %}
+  {%- set repeats = volume_flips|length - shown.flips|length %}
+  {%- if volume_flips %}
+  <details class="sub-panel" id="volume">
+    <summary><h3>Volume flips</h3><span class="sum">Buy the whole limit, sell a few gp up · {% if shown.flips %}<b>{{ shown.flips|length }}</b> item{{ '' if shown.flips|length == 1 else 's' }} · top: {{ shown.flips[0].name }} <b class="pos">≈ {{ shown.flips[0].lead|signed }}</b> in {{ session }}{% if repeats %} · {{ repeats }} more already in Buy now{% endif %}{% else %}all {{ repeats }} already in Buy now{% endif %}</span><svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
+    {%- if shown.flips %}
+    <table class="grid plan vol compact">
+      <colgroup><col><col class="w-mkt"><col class="w-buy"><col class="w-sell"><col class="w-qty"><col class="w-profit"><col class="w-more"></colgroup>
+      <thead><tr><th>Item</th><th>Last trades</th><th class="n">Buy</th><th class="n">Sell</th><th class="n">Max buy</th><th class="n">Profit in {{ session }}</th><th><span class="sr">Details</span></th></tr></thead>
+      {%- for o in shown.flips %}
+      {%- set href = flip_item_href(o.item_id, query, 'vol-' ~ o.item_id) %}
+      <tbody id="vol-{{ o.item_id }}" data-exit-until="{{ o.exit_until }}"><tr class="row">{{ offer_cells(o, href, lookup=item_url, volume=true, session=session, compact=true, trades=trades, now=now) }}
+        <td class="c-more"><button type="button" class="more-btn" aria-expanded="false" aria-controls="vol-why-{{ o.item_id }}" data-why="vol-why-{{ o.item_id }}"><span class="lbl">Why</span><svg class="i" aria-hidden="true"><use href="#i-chev"/></svg><span class="sr">Reasoning for {{ o.name }}</span></button></td>
+      </tr>
+      <tr class="detail" id="vol-why-{{ o.item_id }}" hidden><td colspan="7">{{ why_panel(o, href, session=session, compact=true) }}</td></tr></tbody>
+      {%- endfor %}
+    </table>
+    {%- endif %}
+  </details>
+  {%- endif %}
+  {%- if ideas %}
+  <details class="sub-panel" id="ideas">
+    <summary><h3>More ideas</h3><span class="sum"><b>{{ ideas|length }}</b> passed without a slot, each sized as one slot · top: {{ ideas[0].name }} ≈ {{ ideas[0].lead|signed }} in {{ session }}</span><svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
+    <div class="filters" role="group" aria-label="Filter ideas">
+      <div class="seg" role="radiogroup" aria-label="Price band">
+        {%- for v, l in (('all', 'All'), ('low', 'Under 10K'), ('mid', '10K – 1M'), ('high', 'Over 1M')) %}<label><input type="radio" name="band" value="{{ v }}"{{ ' checked' if v == 'all' }}><span>{{ l }}</span></label>{% endfor %}</div>
+      <label class="chk"><input type="checkbox" data-filter="fits"> Fits one slot's cash</label>
+      <span class="muted small" data-ideas-count>{{ ideas|length }} shown</span>
+    </div>
+    <table class="grid plan ideas" data-sortable>
+      <colgroup><col><col class="w-buy"><col class="w-sell"><col class="w-qty"><col class="w-profit"><col class="w-cost"><col class="w-roi"><col class="w-time"><col class="w-vol"><col class="w-limit"><col class="w-more"></colgroup>
+      <thead><tr><th>Item</th>
+        {%- for key, label in (('bid', 'Buy'), ('ask', 'Sell'), ('qty', 'Qty'), ('profit', 'Profit in ' ~ session), ('cost', 'Cost'), ('roi', 'ROI'), ('time', 'Fill ≤ 5 min'), ('vol', 'Vol/h'), ('limit', 'Limit left')) %}
+        <th class="{{ 'n' if key != 'time' }}{{ ' col-vol' if key == 'vol' }}"><button type="button" class="sort" data-sort="{{ key }}">{{ label }}<svg class="i" aria-hidden="true"><use href="#i-chev"/></svg></button></th>
+        {%- endfor %}<th></th></tr></thead>
+      {%- for o in ideas %}
+      {%- set href = flip_item_href(o.item_id, query, 'idea-' ~ o.item_id) %}
+      <tbody id="idea-{{ o.item_id }}" data-exit-until="{{ o.exit_until }}" data-rank="{{ loop.index }}" data-bid="{{ o.bid }}" data-ask="{{ o.ask }}" data-qty="{{ o.qty }}" data-profit="{{ o.lead }}" data-cost="{{ o.cost }}" data-roi="{{ o.roi }}" data-time="{% set f = o.fills %}{{ (0 if not f or f.dip or f.buy.p is not defined else f.buy.p) + (0 if not f or f.sell.p is not defined else f.sell.p) }}" data-vol="{{ [o.vol_buy or 0, o.vol_sell or 0]|min }}" data-limit="{{ o.limit_remaining or 0 }}" data-cash="{{ 1 if o.bound == 'cash' else 0 }}"><tr class="row">{{ offer_cells(o, href, lookup=item_url, lite=true, session=session) }}<td class="c-more"></td></tr></tbody>
+      {%- endfor %}
+    </table>
+  </details>
+  {%- endif %}
+{%- include "_flip_conversions.html" %}
+{% endif %}
+  </fieldset>
+</section>

@@ -1,0 +1,19 @@
+{#- A wrong address or a value a page cannot use, for a person: what went wrong and the way back.
+    Context: status, detail (the server's own message, or none). -#}
+{% extends "base.html" %}
+{% block title %}{{ 'Page not found' if status == 404 else 'Cannot show this page' }}{% endblock %}
+{% block style %}
+  .error { max-width: 40rem; }
+  .error .panel-body > p { margin: 0 0 var(--s3); }
+{% endblock %}
+{% block content %}
+<section class="panel error" aria-labelledby="error-h">
+  <div class="ph"><h1 id="error-h">{{ 'Page not found' if status == 404 else 'Cannot show this page' }}</h1><span class="tag">{{ status }}</span></div>
+  <div class="panel-body">
+    <p>{% if status == 404 %}Nothing lives at this address{% if detail and detail != 'Not Found' %}: {{ detail }}{% endif %}.
+    {%- elif detail %}The address has a value this page cannot use: {{ detail }}.
+    {%- else %}The address has a value this page cannot read.{% endif %}</p>
+    <p><a class="btn" href="/flip">Go to Flip</a></p>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% set active_page = 'positions' %}
+{% block title %}Items &amp; bank{% endblock %}
+{% block head %}<script src="/static/idiomorph-ext.min.js" defer></script>{% endblock %}
+{% block style %}
+  :is(.slot-board, .holdings, .bank-items) { width: 100%; background: var(--panel); }
+  :is(.slot-board, .holdings, .bank-items) td { vertical-align: middle; white-space: normal; overflow-wrap: anywhere; }
+  .holdings .keep-toggle, .slot-board summary { min-height: 2.75rem; align-content: center; }
+  .inventory-item { font-weight: 650; }
+  .inventory-quote .small { display: block; }
+  .inventory-actions .inline { display: inline-flex; }
+  @media (max-width: 72rem) {
+    .scroll:has(> :is(.slot-board, .holdings, .bank-items)) { overflow: visible; }
+    :is(.slot-board, .holdings, .bank-items), :is(.slot-board, .holdings, .bank-items) tbody { display: block; }
+    :is(.slot-board, .holdings, .bank-items) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    :is(.slot-board, .holdings, .bank-items) tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s2) var(--s4); padding: var(--s3); border-bottom: 1px solid var(--line); }
+    :is(.slot-board, .holdings, .bank-items) td { min-width: 0; padding: 0; border: 0; text-align: start; }
+    :is(.slot-board, .holdings, .bank-items) td[data-label]::before { content: attr(data-label); content: attr(data-label) / ""; display: block; color: var(--muted); font-size: var(--t-xs); font-weight: 550; }
+    .inventory-item, .inventory-wide { grid-column: 1 / -1; }
+    .inventory-item { order: -3; }
+    .slot-board .inventory-wide { order: -2; }
+    .holdings .inventory-quote { order: -1; font-weight: 650; }
+    .inventory-quote .small { font-weight: 400; }
+    .holdings td.inventory-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); border-top: 1px solid var(--line); padding-top: var(--s1); }
+  }
+  @media (max-width: 40rem) {
+    :is(.slot-board, .holdings, .bank-items) tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+{% endblock %}
+{% block scripts %}
+<script>
+  addEventListener('DOMContentLoaded', () => {
+    Idiomorph.defaults.callbacks.beforeAttributeUpdated = (name, el) => name !== 'open' || el.tagName !== 'DETAILS';
+  });
+</script>
+{% endblock %}
+{% block content %}
+{% from "_pic.html" import item_pic %}
+{% set item_url = item_icon.lookup() %}
+<h1>Items &amp; bank</h1>
+<p class="small muted">{% if ge %}Place the sell offer in game; GE Bridge tracks it.{% else %}<a href="/connect">GE Bridge is not linked</a>.{% endif %} This app does not place offers.</p>
+{% if market_stale %}<p class="banner">Recent market data is unavailable or stale. Sell-price suggestions are paused; your recorded costs and break-even prices are still shown.</p>{% endif %}
+
+<div id="positions-offers" hx-get="/positions" hx-select="#positions-offers" hx-trigger="holdings-changed from:document" hx-swap="morph:outerHTML" hx-ext="morph">
+{% include "_slot_board.html" %}
+{% include "_holdings.html" %}
+</div>
+
+<h2 id="bank-snapshot-heading">Bank Memory snapshot</h2>
+{% if bank %}
+<p class="{{ 'banner' if now - bank.saved_at > 3600 else 'notice' }}">Bank last observed {{ bank.saved_at|ts }} ({{ (now - bank.saved_at)|age }} ago). Open your bank in RuneLite to refresh it. This saved bank is not automatically matched to your trade log or verified against your current account; inventory, equipment, and GE offers are separate.</p>
+<details><summary>Show {{ bank['items']|length }} saved bank item{{ '' if bank['items']|length == 1 else 's' }}</summary>
+<p class="small muted">For items with recent market data, the reference sell price is based on recent buyer trades. Estimated proceeds are after GE tax if the full quantity sells at that price; a sale is not guaranteed. Your purchase cost is unknown, so this does not estimate profit.</p>
+<div class="scroll"><table class="bank-items" aria-labelledby="bank-snapshot-heading"><thead><tr><th>Item</th><th class="n">In saved bank</th><th class="n">Reference sell price</th><th class="n">Estimated proceeds</th></tr></thead><tbody>{% for item in bank['items'] %}<tr id="bank-{{ item.item_id }}"><td class="inventory-item"><span class="item-label">{{ item_pic(item.item_id, item_url) }}{% if item.catalogued %}<a href="{{ item_href(item.item_id, '/positions#bank-' ~ item.item_id) }}">{{ item.name }}</a>{% else %}{{ item.name }}{% endif %}</span></td><td class="n" data-label="In saved bank">{{ item.qty|gp }}</td><td class="n" data-label="Reference sell price">{% if item.ask is not none %}{{ item.ask|gp }} gp{% else %}—{% endif %}</td><td class="n" data-label="Estimated proceeds">{% if item.proceeds is not none %}{{ item.proceeds|gp }} gp{% else %}—{% endif %}</td></tr>{% endfor %}</tbody></table></div></details>
+{% else %}<p class="notice">No Bank Memory snapshot received yet. Open your bank with Bank Memory enabled.</p>{% endif %}
+
+{% endblock %}

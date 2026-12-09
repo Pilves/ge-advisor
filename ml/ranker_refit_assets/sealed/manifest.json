@@ -1,0 +1,83 @@
+{
+  "fit_day": 1795132800,
+  "fit_day_utc": "2026-11-20T00:00:00+00:00",
+  "fitted_utc": "2026-11-20T03:12:18+00:00",
+  "format": "native-warm-ten-v1",
+  "hyperparameters": {
+    "categorical_features": "from_dtype",
+    "early_stopping": false,
+    "interaction_cst": null,
+    "l2_regularization": 0.0,
+    "learning_rate": 0.1,
+    "loss": "squared_error",
+    "max_bins": 255,
+    "max_depth": null,
+    "max_features": 1.0,
+    "max_iter": 40,
+    "max_leaf_nodes": 7,
+    "min_samples_leaf": 100,
+    "monotonic_cst": null,
+    "n_iter_no_change": 10,
+    "quantile": null,
+    "random_state": 35,
+    "scoring": "loss",
+    "tol": 1e-07,
+    "validation_fraction": 0.1,
+    "verbose": 0,
+    "warm_start": false
+  },
+  "label": "60 * realized_matched_gp / occupied_minutes; residual units at acquisition cost",
+  "label_cutoff_exclusive": 1795125600,
+  "label_cutoff_utc": "2026-11-19T22:00:00+00:00",
+  "latest_possible_hourly_issue": 1795114800,
+  "observations_retrieved_after_cutoff": false,
+  "phase": "sealed",
+  "protocol_sha256": "31c9f8496e458244dbdb9a94d19dc5a53b54667e4ffa6199d6e3fd6942f97ac8",
+  "ranker_sha256": "6b4032099fb74c6b16afbd52e37dc44d34e7b0bb02564bb0e7b7162101eb1480",
+  "score_parity": {
+    "maximum_absolute_difference": 0.0,
+    "native_ticket_vectors": 41938
+  },
+  "signature": "score(original_native_candidate) -> after-tax GP per occupied hour",
+  "sources": {
+    "caveat": "Nov10\u201316 decisions use the Nov17 static mapping and modeled publication lags. Proxy outcomes had physical receipts by the fit cutoff. Later native menus use physical source receipts.",
+    "historical_crosscheck_sha256": "9cf5c15dbe67bf336dc63e7f905bb79050b89c6132b2310324d95f720a380709",
+    "latest_actual_proxy_queue_or_label_utc": "2026-11-17T12:17:38+00:00",
+    "market_sha256": "0a91565809ba085e96b3a5e7cd0204555daf9fad6075843910860a0df344f7dd",
+    "native_candidate_menus": 56,
+    "native_candidate_rows": 10572,
+    "native_menu_sha256": "46b7b707adc0acaf0cd6d8fee1d6faba3052910cfa4047d6111433d31431fb92",
+    "newest_candidate_issue_utc": "2026-11-19T19:00:00+00:00",
+    "proxy_menu_sha256": "089ef1b9c6ca81c956535b2d19ada2b89c3a30ed491a3b9fe8c07392a9c60e25",
+    "proxy_menus": 148,
+    "proxy_publication_lag_seconds": {
+      "1h": 4200,
+      "5m": 315
+    },
+    "proxy_rows": 31366,
+    "static_catalogue_actual_receipt_utc": "2026-11-17T09:27:19+00:00",
+    "static_catalogue_sha256": "42cd64a8130cb5bf27a73b2a4b1c383fb8ffde774473b4236beb872426dd75e9"
+  },
+  "synthetic_issue_vintages_used": true,
+  "training": {
+    "cutoff": 1795125600,
+    "enabled": true,
+    "latest_label_receipt": 1795122015,
+    "menus": 204,
+    "tickets": 41938,
+    "training_dates": [
+      "2026-11-10",
+      "2026-11-11",
+      "2026-11-12",
+      "2026-11-13",
+      "2026-11-14",
+      "2026-11-15",
+      "2026-11-16",
+      "2026-11-17",
+      "2026-11-18",
+      "2026-11-19"
+    ],
+    "uncertain_item_execution": 30458
+  },
+  "weight": "occupied_minutes / menu_count_at_issue"
+}

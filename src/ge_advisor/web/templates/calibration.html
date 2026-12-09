@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% set active_page = 'calibration' %}
+{% block title %}Calibration{% endblock %}
+{% block style %}
+  .page { display: grid; gap: var(--s3); max-width: 96rem; }
+  .page thead th { white-space: normal; vertical-align: bottom; }
+  .bt tbody th { font-weight: 500; color: var(--muted); min-width: 10rem; }
+  .bt td .r { display: block; font-size: var(--t-xs); color: var(--muted); }
+  .tier-block { padding: var(--s2) var(--s3) var(--s3); border-top: 1px solid var(--line); }
+  .tier-block ul { margin: var(--s1) 0 var(--s2); padding-left: 1.2rem; max-width: 60rem; }
+  .tier-block .scroll { margin-top: var(--s2); border: 1px solid var(--line); border-radius: var(--r2); }
+  .tier-block p { margin: var(--s2) 0 0; max-width: none; }
+  details.tier > summary { font-weight: 650; }
+  details.more { padding: 0 var(--s3); border-top: 1px solid var(--line); font-size: var(--t-sm); }
+  details.more > summary { padding: var(--s2) 0; color: var(--muted); font-weight: 600; }
+  details.more p { margin: 0 0 var(--s2); max-width: 90ch; }
+  @media (max-width: 40rem) {
+    details.more > summary, details.tier > summary { padding: var(--s3) 0; }
+  }
+  #shadow .bt tbody th { min-width: 0; }
+{% endblock %}
+{% block content %}
+{% from "_macros.html" import help %}
+<h1>Calibration</h1>
+{%- set arms = ('plus1', 'join', 'deep') %}
+{#- Rounded first (and +0.0 turns -0.0 into 0.0), so nothing reads "-0". -#}
+{% macro fmt(v, kind, diff=false) -%}
+{%- if v is none %}–{% elif kind == 'share' %}{{ ('%+.0f pts' if diff else '%.0f%%')|format((v * 100)|round + 0.0) }}{% elif kind == 'gp' %}{{ '%+.1f'|format(v|round(1) + 0.0) }}{% else %}{{ '%+.0f'|format(v|round + 0.0) }}{% endif -%}
+{%- endmacro %}
+{% macro cell(m, kind, diff=false) -%}
+{%- set x = m.diff if diff else m -%}
+{%- if x is none %}–{% else %}{{ fmt(x.value, kind, diff) }}{% if x.ci %}<span class="r">{{ fmt(x.ci[0], kind, diff) }} to {{ fmt(x.ci[1], kind, diff) }}</span>{% endif %}{% endif -%}
+{%- endmacro %}
+<div class="page">
+<section class="panel" id="bid-test" aria-labelledby="bid-test-h">
+  <div class="ph"><h2 id="bid-test-h">Bid placement test</h2><p class="sum">
+  {%- if test.stopped %}<b>{{ 'Target reached' if test.stopped == 'target' else bid_test.MAX_DAYS ~ ' days are up' }}</b>: waiting for your verdict. No arms are assigned; every row bids 1 gp over until you decide.
+  {%- elif not test.on %}<b>Off</b>: every row bids 1 gp over.
+  {%- elif test.started %}<b>Running</b> since {{ test.started|ts }}, day {{ test.day }} of {{ bid_test.MAX_DAYS }} · <b>{{ test.total }}</b> of {{ test.target_total }} test buys
+  {%- else %}<b>On</b>: no test row shown yet{% endif %}</p>
+    {% call help('the bid placement test') %}
+      <p>Busy Buy now items (the thinner side trading at least 1,000 an hour) bid, by the hour, 1 gp over the last instant-sell price as usual (+1 gp), at it (join), or 25 bp under it, at least 1 gp under (25 bp under). Only buys placed at exactly the shown bid count. Each item-hour is assigned one of the three bids by a fixed hash. Stops by itself at {{ bid_test.TARGET }} test buys per arm in both price groups or after {{ bid_test.MAX_DAYS }} days.</p>
+    {% endcall %}
+  </div>
+  <div class="scroll"><table class="grid bt">
+    <thead><tr><th>Test buys</th>{% for a in arms %}<th class="n">{{ bid_test.LABELS[a] }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for t in bid_test.TIERS %}<tr><th scope="row">{{ bid_test.TIER_LABELS[t] }}</th>{% for a in arms %}<td class="n">{{ test.counts[(t, a)] }}<span class="muted"> / {{ bid_test.TARGET }}</span></td>{% endfor %}</tr>{% endfor %}</tbody>
+  </table></div>
+  {%- if outcomes %}
+  {%- for t in bid_test.TIERS %}{% set o = outcomes[t] %}
+  <div class="tier-block">
+  <h3>{{ bid_test.TIER_LABELS[t] }}</h3>
+  <ul>{% for line in conclusions[t] %}<li>{{ line }}</li>{% endfor %}</ul>
+  <details class="tier"><summary>Outcomes by arm</summary>
+  <div class="scroll"><table class="grid bt">
+    <thead><tr><th></th>{% for a in arms %}<th class="n">{{ bid_test.LABELS[a] }}</th>{% if a != 'plus1' %}<th class="n">vs +1 gp</th>{% endif %}{% endfor %}</tr></thead>
+    <tbody>
+    <tr><th scope="row">Offers · with a fill</th>{% for a in arms %}<td class="n">{{ o.arms[a].n }} · {{ o.arms[a].filled }}</td>{% if a != 'plus1' %}<td></td>{% endif %}{% endfor %}</tr>
+    {%- for key, label, kind in bid_test.METRICS %}
+    <tr><th scope="row">{{ label }}</th>{% for a in arms %}{% set m = o.arms[a].metrics[key] %}<td class="n">{{ cell(m, kind) }}{% if key == 'gp_per_order_6h' %}<span class="r">{{ o.arms[a].profit_priced }}/{{ o.arms[a].profit_mature }} mature orders priced</span>{% endif %}</td>{% if a != 'plus1' %}<td class="n">{{ cell(m, kind, diff=true) }}</td>{% endif %}{% endfor %}</tr>
+    {%- endfor %}
+    </tbody>
+  </table></div>
+  {%- for a in arms[1:] %}{% set p = o.paired[a] %}
+  <p class="small">Same items in both, {{ bid_test.LABELS[a] }} vs +1 gp: {{ p['items'] }} item{{ '' if p['items'] == 1 else 's' }}.{% if p.fill_15.mean is not none %} First fill within 15 min {{ fmt(p.fill_15.mean, 'share', true) }}{% if p.fill_15.ci %} ({{ fmt(p.fill_15.ci[0], 'share', true) }} to {{ fmt(p.fill_15.ci[1], 'share', true) }}){% endif %}.{% endif %}{% if p.mark_60_bp.mean is not none %} Edge kept at 60 min {{ fmt(p.mark_60_bp.mean, 'bp') }} bp{% if p.mark_60_bp.ci %} ({{ fmt(p.mark_60_bp.ci[0], 'bp') }} to {{ fmt(p.mark_60_bp.ci[1], 'bp') }}){% endif %}.{% endif %}</p>
+  {%- endfor %}
+  </details>
+  </div>
+  {%- endfor %}
+  {%- else %}
+  <p class="empty">No test buys yet.</p>
+  {%- endif %}
+  <details class="more"><summary>How it is measured</summary><p>From the event log. First fills: the Kaplan–Meier chance, the clock stopping at a cancellation, the first logout after placing, the clear, or the latest covered time. Cancelling slow bids can affect comparisons between arms. Observed fill share averages each mature order’s exact fills seen before its clock stopped. Fills while disconnected can make that value a lower bound. Paid under +1 gp: the +1 gp bid less what the filled units cost. Edge kept: what each fill would make after tax listed at the 15-minute price (1 gp under the median instant-buy) 15 or 60 minutes later, per unit and in bp of the price paid. Six-hour realised GP averages recorded after-tax sales profit across placed orders once the log covers six hours after placement. The sale counts when the units trade, including a partial sale before you collect the coins. Stock still held at six hours contributes zero realised GP. Late offline reports can revise the result. An unknown sale cost, uncertain sale time at the deadline or converted order leaves the arm’s figure unavailable. Per-unit realised GP uses priced sales of the original purchased lots. Decanted outputs are excluded even when converted back to the original dose. Under each figure is its 95% range from resampling the offers; "vs +1 gp" is the difference from the same resamples. Live calls leave a test bid alone for its first 15 minutes.</p></details>
+</section>
+<section class="panel" id="shadow" aria-labelledby="shadow-h">
+  <div class="ph"><h2 id="shadow-h">Shadow models</h2><p class="sum">Scored beside each shown row, <b>not used for picks</b>.</p></div>
+  <div class="panel-body">
+  {%- for key, title, label in (('a8', 'Pick score (A8 points table)', 'Score'), ('fill5', 'Fill within 5 min (LR8)', 'Predicted')) %}{% set m = shadow[key] %}
+  <h3>{{ title }}</h3>
+  {%- if not m.scored %}
+  <p class="notice">No scored buys yet.</p>
+  {%- else %}
+  <p class="small">{{ m.scored }} app buy{{ '' if m.scored == 1 else 's' }} scored{% if key == 'a8' %}, {{ m.known }} with their 6 h outcome{% endif %}.{% if not m.thirds %} Thirds show from {{ shadow.min_known }}{% if key == 'a8' %} outcomes{% endif %}.{% endif %}</p>
+  {%- if m.thirds %}
+  <div class="scroll"><table class="bt">
+    <thead><tr><th>Score third</th><th class="n">Buys</th><th class="n">{{ label }}</th><th class="n">{{ 'Realised per pick' if key == 'a8' else 'Observed' }}</th></tr></thead>
+    <tbody>{% for g in m.thirds %}<tr><th scope="row">{{ ('Lowest', 'Middle', 'Highest')[loop.index0] }}</th><td class="n">{{ g.n }}</td>
+    {%- if key == 'a8' %}<td class="n">{{ g.score|gp }}</td><td class="n">{{ g.realised|gp }}</td>
+    {%- else %}<td class="n">{{ '%.0f%%'|format(g.predicted * 100) }}</td><td class="n">{{ '%.0f%%'|format(g.observed * 100) }}</td>{% endif %}</tr>{% endfor %}</tbody>
+  </table></div>
+  {%- endif %}
+  {%- endif %}
+  {%- endfor %}
+  <details class="more"><summary>How it is measured</summary><p>Two tables fitted offline (ml/README.md) score each row when it is first shown; the score travels with a buy placed from that row. A8 is R22's points table, an expected 6 h profit for one slot. Realised per pick is the buy's round trip after tax 6 h after placing: units sold by then, the rest marked at the instant-sell price. LR8 is R22's chance that the bid gets a first fill within 5 min, observed as on the bid test (Kaplan–Meier, the clock stopping at a cancellation, the first logout or the clear). Thirds split the scored buys by score. Nothing here changes a pick, a price or a call.</p></details>
+  </div>
+</section>
+
+{%- if ml_record %}
+<section class="panel" id="ml-slot" aria-labelledby="ml-slot-h">
+  <div class="ph"><h2 id="ml-slot-h">ML slot</h2><p class="sum">Buys placed {% if ml_record.until %}from {{ ml_record.started|ts }} to {{ ml_record.until|ts }}, while one slot was the model's{% else %}since {{ ml_record.started|ts }}{% endif %}: the ML slot's picks against the engine's Buy now rows.</p></div>
+  <div class="scroll"><table class="grid bt">
+    <thead><tr><th></th><th class="n">Offers</th><th class="n">Completed trips</th><th class="n">Profit after tax</th><th class="n">GP per slot-hour</th><th class="n">Units still held</th></tr></thead>
+    <tbody>
+    {%- for r in ml_record.models + [ml_record.engine] %}
+    <tr><th scope="row">{% if r.model_id %}ML <span class="r">{{ r.model_id }}</span>{% else %}Engine{% endif %}</th><td class="n">{{ r.offers }}</td><td class="n">{{ r.completed }}</td><td class="n">{{ r.profit_gp|signed }}</td><td class="n">{{ r.gp_per_slot_hour|signed }}</td><td class="n">{{ r.held|gp }}</td></tr>
+    {%- endfor %}
+    </tbody>
+  </table></div>
+  <details class="more"><summary>How it is measured</summary><p>From the event log: buys linked to the row shown when they were placed, the ML slot's per model, the engine's Buy now rows otherwise. A trip is completed once the buy has cleared and every unit it bought has sold. Profit is after the 2% tax on the units sold so far. Slot time runs from placing the buy to clearing it, plus the time of each sell offer that sold its units, shared by the units that offer sold. ML buys are never in the bid placement test.</p></details>
+</section>
+{%- endif %}
+
+<section class="panel" id="fill-share" aria-labelledby="fill-share-h">
+  <div class="ph"><h2 id="fill-share-h">Fill share by activity group</h2><p class="sum">Items are grouped by hourly volume on their thinner side: thin under {{ band_edges[0]|gp }}, mid {{ band_edges[0]|gp }} to {{ band_edges[1]|gp }}, deep {{ band_edges[1]|gp }} or more units per hour.</p>
+    {% call help('fill share') %}
+      <p>The app compares your fills with market activity: every resting offer GE Bridge sees open between two snapshots no more than ten minutes apart. Slow offers still waiting to fill count too. Buying and selling are measured separately, so quick buys cannot hide slow exits.</p>
+      <p>Each group's estimate can rise above or fall below its starting assumption, up to 100%. It is a shrunk observation, not a statistical confidence bound. Imported trades and incomplete market data are left out.</p>
+    {% endcall %}
+  </div>
+  {% if summaries %}
+  <div class="scroll"><table class="grid"><thead><tr><th>Activity group</th><th class="n">Prior</th><th>Side</th><th class="n">Observed offers</th><th class="n">Still open</th><th class="n">Observed share</th><th class="n">Side estimate</th><th class="n">Shared estimate used</th></tr></thead><tbody>
+  {% for s in summaries %}{% for side, v in s.sides.items() %}<tr><td>{{ s.band|capitalize }}</td><td class="n">{{ '%.1f'|format(s.prior * 100) }}%</td><td>{{ 'Buy' if side == 'buy' else 'Sell' }}</td><td class="n">{{ v.offers }}{% if v.bridge_offers %} <span class="muted">({{ v.bridge_offers }} from GE Bridge)</span>{% endif %}{% if v.unexplained %}<span class="sub">{{ v.unexplained }} excluded: fills exceed matching activity</span>{% endif %}</td><td class="n">{{ v.open_offers }}</td><td class="n">{% if v.observed is none %}–{% else %}{{ '%.1f'|format(v.observed * 100) }}%{% endif %}</td><td class="n">{{ '%.1f'|format(v.estimate * 100) }}%{% if not v.calibrated %} <span class="muted">(prior)</span>{% endif %}</td><td class="n">{{ '%.1f'|format(s.estimate * 100) }}% <span class="muted">({{ s.estimate_side }}, {{ s.estimate_offers }} offers)</span></td></tr>{% endfor %}{% endfor %}
+  </tbody></table></div>
+  <p class="foot-note">The same conservative share is used for both session legs. Overnight uses its separate Bridge-attributed buy estimate below.</p>
+  {% else %}<p class="empty">Not enough app-logged offer exposure yet. The model uses its starting assumptions.</p>{% endif %}
+  <details class="more"><summary>How the estimates work</summary><p>Each group starts from its prior share of trading activity at or beyond your price. Fills and matching activity are added up over all eligible offers of a group and side, then divided, because single fills are lumpy: most intervals fill nothing and a filling offer often takes everything that traded. A side needs at least {{ min_offers }} eligible offers before it moves the estimate, and the prior keeps the weight of {{ prior_strength }} offers. The model uses the slower side.</p>
+  <p>Only complete, non-suspect five-minute observations count. Open offers contribute fills and exposure through the last closed bucket. A closed offer waits until its final bucket has closed. Each offer is counted once per calculation; refreshing does not add another sample.</p>
+  <p>Bucket averages cannot reveal queue position or all individual trades. An offer with more fills than its matching activity can explain is excluded and flagged. Other suitable offers can still reduce the estimate; contradictory records cannot erase observed slow fills. Fill times are when you logged them, and the surrounding full buckets include some extra exposure. Saved offers use the item's current seven-day group; GE Bridge offers keep the group they had when first seen. An offer that filled completely before its first sighting is left out, because an instant fill says nothing about resting fills. The time after a recorded completion is not counted. These checks cannot establish that unlogged offers or fills are missing.</p></details>
+</section>
+
+<section class="panel" id="overnight-capture" aria-labelledby="overnight-capture-h">
+  <div class="ph"><h2 id="overnight-capture-h">Overnight buy capture from GE Bridge</h2><p class="sum">Each group needs {{ min_offers }} offers</p>
+    {% call help('overnight buy capture') %}
+      <p>Only unambiguous recommendations with a snapshot-bracketed buy window and complete, non-suspect five-minute market coverage count. Cancelled offers with zero fills remain in the sample. Price-eligible volume uses bucket low averages as a proxy and is capped per four-hour segment by the saved remaining buy limit and one reset. The estimate shrinks toward the group's prior and can rise above it, up to 100%.</p>
+      <p>Exact/modified and override shares use the player's actual buy price to compare observed fill capture; they are not a controlled profit comparison. Flip now fill-time samples use interval midpoints and omit fill intervals or opening intervals wider than ten minutes. GE Bridge reports the gp paid for buys and received for sells; its FIFO pairings record realised profit after tax on the Profit page but do not feed this profit calibration yet.</p>
+    {% endcall %}
+  </div>
+  {% if summaries %}<div class="scroll"><table class="grid"><thead><tr><th>Activity group</th><th class="n">Eligible Bridge offers</th><th class="n">Filled</th><th class="n">Price-eligible volume</th><th class="n">Observed share</th><th class="n">Overnight estimate</th><th>Exact / modified</th><th>Overrides</th><th class="n">Flip now fill-time samples</th></tr></thead><tbody>
+  {% for s in summaries %}<tr><td>{{ s.band|capitalize }}</td><td class="n">{{ s.overnight_capture.offers }}</td><td class="n">{{ s.overnight_capture.filled }}</td><td class="n">{{ s.overnight_capture.crossing }}</td><td class="n">{% if s.overnight_capture.observed is none %}–{% else %}{{ '%.1f'|format(s.overnight_capture.observed * 100) }}%{% endif %}</td><td class="n">{{ '%.1f'|format(s.overnight_capture.estimate * 100) }}%{% if not s.overnight_capture.calibrated %} <span class="muted">(prior)</span>{% endif %}</td><td>Exact {{ s.overnight_capture.exact.offers }}{% if s.overnight_capture.exact.observed is not none %} ({{ '%.1f'|format(s.overnight_capture.exact.observed * 100) }}%){% endif %}<br>Modified {{ s.overnight_capture.modified.offers }}{% if s.overnight_capture.modified.observed is not none %} ({{ '%.1f'|format(s.overnight_capture.modified.observed * 100) }}%){% endif %}</td><td>Price {{ s.overnight_capture.price_overrides.offers }}{% if s.overnight_capture.price_overrides.observed is not none %} ({{ '%.1f'|format(s.overnight_capture.price_overrides.observed * 100) }}%){% endif %}<br>Qty {{ s.overnight_capture.quantity_overrides.offers }}{% if s.overnight_capture.quantity_overrides.observed is not none %} ({{ '%.1f'|format(s.overnight_capture.quantity_overrides.observed * 100) }}%){% endif %}</td><td class="n">{{ s.flip_fill_speed_samples }}</td></tr>{% endfor %}
+  </tbody></table></div>{% endif %}
+</section>
+
+<section class="panel" id="completed-trades" aria-labelledby="completed-trades-h">
+  <div class="ph"><h2 id="completed-trades-h">Profit assumptions</h2></div>
+  <div class="panel-body"><p>The profit estimate uses the configured multiplier for each activity group. Completed GE Bridge trades are tracked on <a href="/pnl">Profit</a>.</p></div>
+  {% if summaries %}<div class="scroll"><table class="grid"><thead><tr><th>Activity group</th><th class="n">Profit multiplier</th></tr></thead><tbody>
+  {% for s in summaries %}<tr><th scope="row">{{ s.band|capitalize }}</th><td class="n">{{ s.kappa|num }}</td></tr>{% endfor %}
+  </tbody></table></div>{% endif %}
+</section>
+</div>
+{% endblock %}

@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+{% block title %}{{ name }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/uPlot.min.css">
+<script src="/static/uPlot.iife.min.js" defer></script>
+{% endblock %}
+{% block style %}
+  .crumb { margin: 0 0 var(--s2); font-size: var(--t-sm); }
+  .head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); margin-bottom: var(--s3); }
+  .head h1 { margin: 0; }
+  .page { display: grid; gap: var(--s3); max-width: 80rem; }
+  .page > * { min-width: 0; }
+  /* Fact: a label over its value. The prices to type are copy fields, as on Flip. */
+  .facts { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s6); margin: 0; }
+  .facts dt { font-size: var(--t-xs); color: var(--muted); }
+  .facts dd { margin: 0; font-size: var(--t-lg); font-weight: 700; }
+  .facts dd .sub { font-size: var(--t-sm); font-weight: 400; color: var(--muted); }
+  .verdict { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0; max-width: none; }
+  .panel-body > :first-child { margin-top: 0; }
+  .panel-body > :last-child { margin-bottom: 0; }
+  .panel-body dl.numbers { max-width: 40rem; }
+  .sib { max-width: 40rem; margin: 0 0 var(--s4); }
+  .sib p { margin: 0 0 var(--s1); }
+  .sib svg { display: block; width: 100%; height: 4rem; overflow: visible; }
+  .sib .band { fill: var(--muted); opacity: .14; }
+  .sib .mean { stroke: var(--muted); stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+  .sib .ratio { fill: none; stroke: var(--series-1); stroke-width: 2; vector-effect: non-scaling-stroke; }
+  .sib .now { stroke: var(--fg); stroke-width: 3; vector-effect: non-scaling-stroke; }
+  #item-chart { min-height: 300px; }
+  #item-chart .u-legend { font-size: var(--t-sm); color: var(--fg); text-align: left; }
+  #item-chart .u-legend th { background: none; border: 0; color: var(--muted); font-weight: 500; }
+  #item-chart .u-legend td { border: 0; font-weight: 600; }
+  #item-chart .u-select { background: color-mix(in srgb, var(--act) 18%, transparent); }
+  .note { margin: var(--s2) 0 0; font-size: var(--t-sm); color: var(--muted); }
+{% endblock %}
+{% block content %}
+{% from "_pic.html" import item_pic %}
+{% set item_url = item_icon.lookup() %}
+{% from "_macros.html" import numbers, max_order_details, copy, help %}
+{% set back_link = back_url.split('#')[0] ~ '#market-h' if back_label == 'Watchlist' and not watched and back_url.endswith('#market-item-' ~ item_id) else back_url %}
+<p class="crumb"><a href="{{ back_link }}">Back to {{ back_label }}</a></p>
+<div class="head">
+  {% if item_id is defined %}{{ item_pic(item_id, item_url) }}{% endif %}
+  <h1>{{ name }}</h1>
+  {% if item_id is defined %}
+  <form class="inline" method="post" action="/watchlist/{{ item_id }}">
+    <input type="hidden" name="action" value="{{ 'remove' if watched else 'add' }}">
+    <input type="hidden" name="return_to" value="{{ item_href(item_id, back_url, mode) }}">
+    <button type="submit" class="small">{{ 'Remove from watchlist' if watched else 'Add to watchlist' }}</button>
+    {% if back_label != 'Watchlist' %}<a class="small" href="/market?view=watchlist">View watchlist</a>{% endif %}
+  </form>
+  {% from "_ignore.html" import item_toggle %}{{ item_toggle(item_id, name, ignored, item_href(item_id, back_url, mode)) }}
+  {% endif %}
+</div>
+<div class="page">
+{% if candidate %}
+{%- set n = candidate.numbers %}
+<section class="panel" id="now" aria-labelledby="now-h">
+  <div class="ph"><h2 id="now-h">Now</h2>
+    <p class="verdict">{% if candidate.passed %}<span class="tag good">Passes the {{ mode }} filters</span>{% else %}<span class="tag warn">Filtered out:</span><span>{{ candidate.reasons|join('; ') }}</span>{% endif %}
+      {% for flag in candidate.flags %}{% if flag.startswith(('cheap vs ', 'dear vs ')) %}<span class="tag risk" title="{{ flag }}">{{ flag.split(':')[0] }}</span>{% else %}<span class="tag risk">{{ flag }}</span>{% endif %}{% endfor %}</p>
+    {% call help('these figures') %}<p><strong>Large offers · one per free slot.</strong> Offers share your cash; the plan on the flip page shows which fit together.</p><p>Buy and Sell are the prices the {{ mode }} screen would use now; profit each is after the 2% GE tax. The same figures are in "Model inputs and calculations" below.</p>{% endcall %}
+  </div>
+  <div class="panel-body">
+    <dl class="facts">
+      {%- if n.get('bid') is not none and n.get('ask') is not none %}
+      <div><dt>Buy</dt><dd>{{ copy(n.bid, 'Buy', name) }}</dd></div>
+      <div><dt>Sell</dt><dd>{{ copy(n.ask, 'Sell', name) }}</dd></div>
+      {%- endif %}
+      {%- if n.get('unit_profit') is not none %}<div><dt>Profit each, after tax</dt><dd><span class="{{ 'pos' if n.unit_profit > 0 else 'neg' if n.unit_profit < 0 }}">{{ '+' if n.unit_profit > 0 }}{{ n.unit_profit|gp }}</span>{% if n.get('tax_on_ask') is not none %} <span class="sub">tax {{ n.tax_on_ask|gp }}</span>{% endif %}</dd></div>{% endif %}
+      {%- if n.get('newest_low') is not none %}<div><dt>Last instant-sell</dt><dd>{{ n.newest_low|num }}</dd></div>{% endif %}
+      {%- if n.get('recent_high_15m') is not none %}<div><dt>Instant-buy, 15 min</dt><dd>{{ n.recent_high_15m|num }}</dd></div>{% endif %}
+      {%- if n.get('buy_limit') is not none %}<div><dt>Buy limit left</dt><dd>{% if n.get('limit_remaining') is not none %}{{ n.limit_remaining|gp }} <span class="sub">of {{ n.buy_limit|gp }}</span>{% else %}{{ n.buy_limit|gp }}{% endif %}</dd></div>{% endif %}
+      {%- if n.get('hourly_buy_vol') is not none and n.get('hourly_sell_vol') is not none %}<div><dt>Traded per hour</dt><dd>{{ n.hourly_buy_vol|gpk }} <span class="sub">instant-sells</span> · {{ n.hourly_sell_vol|gpk }} <span class="sub">instant-buys</span></dd></div>{% endif %}
+    </dl>
+    {% if candidate.numbers.get('shared_group') %}<p class="notice">{{ candidate.numbers.shared_group }} share a buy allowance. Recent observed purchases across the listed doses: {{ candidate.numbers.shared_used|gp }} units. {% if candidate.numbers.shared_limit is not none %}Combined limit: {{ candidate.numbers.shared_limit|gp }} units. The plan selects at most one dose variant.{% else %}The shared limit is unavailable or inconsistent, so this family is paused.{% endif %} <a href="{{ '/overnight' if mode == 'overnight' else '/flip' }}#buy-limit-allowances">Review allowance evidence and release estimates</a>.</p>{% endif %}
+    {% if candidate.numbers.get('held_inventory') %}<p class="notice">GE Bridge sees this item in your slots or inventory. Review <a href="/positions">your items</a> before adding another buy.</p>{% endif %}
+  </div>
+</section>
+{% if n.get('offer_qty') is not none %}
+<section class="panel" id="size" aria-labelledby="size-h">
+  <div class="ph"><h2 id="size-h">Offer size and estimated fills</h2></div>
+  <div class="panel-body">{{ max_order_details(candidate) }}</div>
+</section>
+{% endif %}
+{% if n.get('exit_loss') is not none %}
+<section class="panel" id="exit" aria-labelledby="exit-h">
+  <div class="ph"><h2 id="exit-h">Return and exit scenario</h2></div>
+  <div class="panel-body">
+<dl class="numbers">
+  {% if mode == 'session' %}<dt>Time between buy and sell</dt><dd>{{ candidate.numbers.reaction_minutes|num }} minutes</dd>{% endif %}
+  {% if candidate.numbers.get('exit_loss') is not none %}
+  <dt>Scenario exit price per item</dt><dd>{{ candidate.numbers.stress_exit|gp }} gp</dd>
+  <dt>Scenario loss on this lot</dt><dd>{{ candidate.numbers.exit_loss|gp }} gp</dd>
+  {% endif %}
+</dl>
+{% if candidate.numbers.get('exit_loss') is not none %}<p class="small muted">The exit scenario uses the lower of the recent instant-sell median and a low historical hourly price, with tax. Actual losses can be larger; this is not a guaranteed loss limit. It is shown for information and does not cap this offer.</p>{% endif %}
+  </div>
+</section>
+{% endif %}
+<details class="panel"><summary class="ph"><h2>Model inputs and calculations</h2><svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg></summary><div class="panel-body">{{ numbers(candidate.numbers) }}</div></details>
+{% elif market_stale %}<p class="banner stale"><svg class="i" aria-hidden="true"><use href="#i-pause"/></svg><span>Recent market data is unavailable or stale, so price advice is paused.</span></p>
+{% else %}<p class="notice">No recent trades are available for this item.</p>{% endif %}
+{% if siblings %}
+<section class="panel" id="sibling" aria-labelledby="sibling-h">
+  <div class="ph"><h2 id="sibling-h">Against its sibling</h2>
+    {% call help('the sibling comparison') %}<p>Hourly mid prices{{ ' per dose' if siblings|selectattr('per_dose')|list }}, ratio over the last 7 days; the band is the usual ratio ± 2 sd. At z −2 or below the item is cheap against its sibling, at +2 or above dear. Such gaps have usually halved within about 5 hours. Context only: it changes no ranking or pick.</p>{% endcall %}
+  </div>
+  <div class="panel-body">
+{% for s in siblings %}
+<div class="sib">
+  <p>vs <a class="item-label" href="{{ item_href(s.partner.item_id, back_url, mode) }}">{{ item_pic(s.partner.item_id, item_url) }}{{ s.partner.name }}</a>:
+  {%- if s.own_price is not none and s.partner_price is not none %} {{ 'price per dose' if s.per_dose else 'price' }} {{ s.own_price|gp }} here against {{ s.partner_price|gp }}{% endif %}
+  {%- if s.ratio is not none and s.usual is not none %}, a ratio of {{ '%.3f'|format(s.ratio) }} against a usual {{ '%.3f'|format(s.usual) }}{% endif %}
+  {%- if s.z is not none %} · <b>z&nbsp;{{ '%+.1f'|format(s.z)|replace('-', '−') }}</b>{% if s.z <= -2 %} (cheap){% elif s.z >= 2 %} (dear){% endif %}{% else %} · no z now (needs 84 hours and both items traded on both sides in the newest hour){% endif %}</p>
+  {%- if s.chart %}
+  <svg viewBox="0 0 240 60" preserveAspectRatio="none" role="img" aria-label="Price ratio to {{ s.partner.name }} over 7 days">
+    {%- if s.chart.band %}<rect class="band" x="0" width="240" y="{{ s.chart.band[0] }}" height="{{ s.chart.band[1] - s.chart.band[0] }}"/>{% endif %}
+    {%- if s.chart.mean_y is not none %}<line class="mean" x1="0" x2="240" y1="{{ s.chart.mean_y }}" y2="{{ s.chart.mean_y }}"/>{% endif %}
+    {%- for seg in s.chart.segments %}<polyline class="ratio" points="{{ seg }}"/>{% endfor %}
+    {%- if s.chart.last %}<line class="now" x1="{{ s.chart.last[0] }}" x2="{{ s.chart.last[0] }}" y1="{{ s.chart.last[1] - 5 }}" y2="{{ s.chart.last[1] + 5 }}"/>{% endif %}
+  </svg>
+  {%- endif %}
+</div>
+{% endfor %}
+  </div>
+</section>
+{% endif %}
+<section class="panel" id="history" aria-labelledby="history-h">
+  <div class="ph"><h2 id="history-h">Hourly market history</h2><p class="sum">instant-buy and instant-sell hourly averages · times in {{ tz }}</p></div>
+  <div class="panel-body">
+{% if baseline %}
+<div id="item-chart" role="img" aria-label="Hourly average instant-buy and instant-sell prices"></div>
+<script type="application/json" id="item-data">{{ [baseline|map(attribute='ts')|list, baseline|map(attribute='avg_high')|list, baseline|map(attribute='avg_low')|list]|tojson }}</script>
+<script>
+addEventListener('DOMContentLoaded', () => {
+  const box = document.getElementById('item-chart');
+  const data = JSON.parse(document.getElementById('item-data').textContent);
+  const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const tz = {{ tz|tojson }};
+  const clock = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false });
+  const day = new Intl.DateTimeFormat('en-GB', { timeZone: tz, day: 'numeric', month: 'short' });
+  const gp = (u, v) => (v == null ? '–' : (Math.round(v * 100) / 100).toLocaleString('en-US') + ' gp');
+  const short = (v) => (Math.abs(v) >= 1e9 ? (v / 1e9).toLocaleString('en-US') + 'B' : Math.abs(v) >= 1e6 ? (v / 1e6).toLocaleString('en-US') + 'M' : Math.abs(v) >= 1e4 ? (v / 1e3).toLocaleString('en-US') + 'K' : v.toLocaleString('en-US'));
+  // Tick labels: the date where the day changes, the time otherwise, on the page's clock.
+  const times = (u, vals) => { let last = ''; return vals.map((ts) => { const d = day.format(ts * 1e3); const out = d !== last ? d : clock.format(ts * 1e3); last = d; return out; }); };
+  const axis = { stroke: css('--muted'), font: '12px system-ui, sans-serif', grid: { stroke: css('--line'), width: 1 }, ticks: { stroke: css('--line'), width: 1 } };
+  const width = () => Math.max(260, box.clientWidth);
+  const plot = new uPlot({ width: width(), height: 300, tzDate: (ts) => uPlot.tzDate(new Date(ts * 1e3), tz), scales: { x: { time: true } },
+    axes: [{ ...axis, values: times }, { ...axis, size: 64, values: (u, vals) => vals.map(short) }],
+    series: [{ label: 'Time', value: (u, ts) => (ts == null ? '–' : day.format(ts * 1e3) + ' ' + clock.format(ts * 1e3)) },
+      { label: 'Instant buy', stroke: css('--series-1'), width: 2, points: { show: false }, value: gp },
+      { label: 'Instant sell', stroke: css('--series-2'), width: 2, points: { show: false }, value: gp }] }, data, box);
+  addEventListener('resize', () => plot.setSize({ width: width(), height: 300 }));
+});
+</script>
+<p class="note">Hourly averages from stored, non-suspect buckets. Gaps may represent missing data or no trades. Drag across the chart to zoom, double-click to reset.</p>
+<details class="note"><summary>History as a table</summary><div class="scroll"><table class="grid">
+<thead><tr><th>Time</th><th class="n">Instant buy</th><th class="n">Buy volume</th><th class="n">Instant sell</th><th class="n">Sell volume</th></tr></thead>
+{% for b in baseline|reverse %}<tr><td>{{ b.ts|ts }}</td><td class="n">{{ b.avg_high|gp }}</td><td class="n">{{ b.high_vol|gp }}</td><td class="n">{{ b.avg_low|gp }}</td><td class="n">{{ b.low_vol|gp }}</td></tr>{% endfor %}
+</table></div></details>
+{% else %}<p class="notice">No hourly history is available yet.</p>{% endif %}
+  </div>
+</section>
+</div>
+{% endblock %}

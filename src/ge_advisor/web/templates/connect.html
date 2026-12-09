@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% set active_page = 'connect' %}
+{% block title %}Connect{% endblock %}
+{% block style %}
+{% include "_public.css" %}
+  #connect { max-width: 40rem; }
+  #connect .os { margin: 0 0 var(--s3); }
+  #connect .folder-paths { margin: 0 0 var(--s3); }
+  {# connect.js shows Resume only while the browser's folder grant has lapsed; say why beside it. #}
+  #connect .when-lapsed { display: none; margin: 0 0 var(--s3); }
+  #connect:has(#c-resume:not([hidden])) .when-lapsed { display: flex; }
+  #connect:has(#c-resume:not([hidden])) #c-resume { background: var(--act-fill); border-color: var(--act-fill); color: var(--act-ink); }
+  #connect .when-unsupported { display: none; margin: var(--s3) 0 0; }
+  #connect:has(#c-unsupported:not([hidden])) .when-unsupported { display: block; }
+  #connect .panel-body > :first-child { margin-top: 0; }
+  #connect .panel-body > :last-child { margin-bottom: 0; }
+  #connect .how { margin: 0 0 var(--s3); }
+  #connect .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0 0 var(--s3); max-width: none; }
+  #connect .actions label { display: flex; align-items: center; gap: var(--s2); color: var(--muted); font-size: var(--t-sm); }
+  #connect dl.numbers { grid-template-columns: max-content auto; gap: var(--s1) var(--s4); margin: 0; }
+  #connect dl.numbers dd { text-align: left; overflow-wrap: anywhere; }
+  {# connect.js sets the status to "v ok|attn|done|bad"; here those are the system's chips. #}
+  #c-state { display: inline-block; padding: 0 .375rem; border-radius: var(--r1); background: var(--chip-bg); color: var(--chip-fg); box-shadow: none; font-size: var(--t-xs); font-weight: 600; line-height: 1.25rem; white-space: nowrap; }
+  #c-state.ok { padding: 0; background: transparent; color: var(--muted); font-size: var(--t-sm); }
+  #c-state.attn { background: var(--warn-bg); color: var(--warn); }
+  #c-state.bad { background: var(--inv-bg); color: var(--inv-fg); }
+  @media (max-width: 40rem) {
+    #connect .actions select { min-height: 2.5rem; }
+  }
+{% endblock %}
+{% block content %}
+<h1>Connect</h1>
+{% if request.scope.get('state', {}).get('public_accounts') %}<p><a href="/access">Pair a device or manage account access</a></p>{% endif %}
+<section class="panel" id="connect"{% if request.scope.get("state", {}).get("public_accounts") %} data-public-account="1"{% endif %} aria-labelledby="connect-h">
+  <div class="ph"><h2 id="connect-h">GE Bridge</h2>
+  </div>
+  <div class="panel-body">
+    <p class="small muted privacy">This page reads GE Bridge’s files on this PC and sends your GE slots, coins, carried items with their names, and your trades. It never sends your character name.</p>
+    {% if request.scope.get('state', {}).get('public_accounts') %}
+    <p>Keep Flip or Connect open on your RuneLite computer to sync your trades.</p>
+    <p><a href="/flip">Open trading advice</a></p>
+    {% endif %}
+    <p id="c-unsupported" class="banner info" hidden></p>
+    {% if request.scope.get('state', {}).get('public_accounts') %}<p class="when-unsupported small muted">This device still shows your list. Trades sync from the PC that runs RuneLite, while Flip or Connect is open there.</p>{% endif %}
+    <div id="c-ui" hidden>
+      <p class="small muted how">Choose your local GE Bridge folder.</p>
+      {% include "ge_bridge_folder_help.html" %}
+      <p class="banner when-lapsed"><svg class="i" aria-hidden="true"><use href="#i-pause"/></svg><span>Sync is paused until this browser may read the folder again. Click <b>Resume</b> and allow it. If it offers <b>Allow on every visit</b>, that skips this step next time.</span></p>
+      <p class="actions">
+        <button type="button" id="c-pick">Choose folder</button>
+        <button type="button" id="c-resume" hidden>Resume</button>
+        <button type="button" id="c-stop" hidden>Disconnect</button>
+        <label id="c-accounts" hidden>Account <select id="c-account"></select></label>
+      </p>
+      <dl class="numbers" aria-live="polite">
+        <dt>Status</dt><dd><span id="c-state" class="v ok">Not connected</span></dd>
+        <dt>Files checked</dt><dd id="c-read">–</dd>
+        <dt>Last upload</dt><dd id="c-sent">–</dd>
+        <dt>Left to send</dt><dd id="c-behind">–</dd>
+        <dt>Last problem</dt><dd id="c-error">none</dd>
+      </dl>
+    </div>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}<script type="module" src="/static/connect.js"></script>{% endblock %}

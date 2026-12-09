@@ -1,0 +1,41 @@
+{#- Conversions paying unusually well against their own normal (R27): present only while one is;
+    nothing at all otherwise, so the page is unchanged. Context: conversions
+    (cockpit.Cockpit.conversions), qs, section_only. -#}
+{%- from "_macros.html" import copy, help %}
+{%- if conversions.rows %}
+<section class="panel" id="conversions" aria-labelledby="conversions-h">
+  <style>
+    .conv td { vertical-align: top; }
+    .conv .head { font-weight: 650; }
+    .conv .leg { margin-bottom: .25rem; }
+    .conv td.c-hide { text-align: right; }
+    @media (max-width: 86rem) {
+      .conv tr.row { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-areas: "item item item" "buy sell qty" "now now hide"; gap: .45rem; padding: .6rem .65rem .7rem; }
+      .conv td.c-item { grid-area: item; } .conv td.c-buy { grid-area: buy; } .conv td.c-sell { grid-area: sell; }
+      .conv td.c-qty { grid-area: qty; } .conv td.c-now { grid-area: now; } .conv td.c-hide { grid-area: hide; align-self: end; }
+    }
+  </style>
+  <div class="ph"><h2 id="conversions-h">Unusually good clicking</h2>
+    <p class="sum">Paying well above its own normal at the last hour's prices</p>
+    {% call help('Unusually good clicking') %}<p>A conversion shows here only while it pays unusually well against itself: its margin after tax in the last two closed hours was above 95% of its own hours of the past 14 days and at most 3 times its usual, both legs traded at least half their usual volume, and a position would earn at least 3% of your bankroll more than usual. Otherwise this section is absent.</p><p>The 3% threshold fired once in 18 held-out days. Batch profit uses the quoted prices, expected yield and the materials consumed. Spare purchased materials keep their quoted value. The replay opened one position per continuous spike.</p>{% endcall %}
+  </div>
+  <table class="grid conv">
+    <thead><tr><th>Conversion</th><th class="n">Buy</th><th class="n">Qty</th><th class="n">Sell</th><th class="n">Now</th><th></th></tr></thead>
+    {%- for r in conversions.rows %}
+    <tbody id="conv-{{ r.key }}"><tr class="row">
+      <td class="c-item"><span class="head">{{ r.name }}: {{ r.per_hour|gpk }} per clicking hour, normally {{ r.normal_hour|gpk }}</span><span class="sub">{{ r.action }} · {{ r.requirements }}</span></td>
+      <td class="c-buy n">{% for leg, price, units in r.buys %}<div class="leg">{{ copy(price, 'Buy', leg.name) }}<span class="sub">{{ leg.name }}{% if leg.qty != 1 %}, {{ leg.qty }} an action{% endif %}</span></div>{% endfor %}</td>
+      <td class="c-qty n">{% for leg, price, units in r.buys %}<div class="leg">{{ copy(units, 'Qty', leg.name) }}{% if r.buys|length > 1 %}<span class="sub">{{ leg.name }}</span>{% endif %}{% if loop.last %}<span class="qty-sub">{{ r.bound }}</span>{% endif %}</div>{% endfor %}</td>
+      <td class="c-sell n">{% for leg, price in r.sells %}<div class="leg">{{ copy(price, 'Sell', leg.name) }}<span class="sub">{{ leg.name }}</span></div>{% else %}<span class="sub">{{ r.coins_out|gp }} coins each</span>{% endfor %}</td>
+      <td class="c-now n" data-label="Now"><b class="pos" title="Estimated after-tax profit for {{ r.actions|gp }} actions">≈ {{ r.profit|signed }}</b><span class="sub">{{ r.per_action|signed }} an action, normally {{ r.normal_action|signed }}</span></td>
+      <td class="c-hide"><form method="post" action="/flip/conversions/hide" hx-post="/flip/conversions/hide" hx-swap="none"><input type="hidden" name="key" value="{{ r.key }}"><button type="submit" class="linkish">Never show</button></form></td>
+    </tr></tbody>
+    {%- endfor %}
+  </table>
+</section>
+{%- endif %}
+{%- if conversions.hidden %}
+<details class="sub-panel" id="hidden-conversions"><summary>Hidden conversions ({{ conversions.hidden|length }})</summary>
+  {% for c in conversions.hidden %}<form method="post" action="/flip/conversions/show" hx-post="/flip/conversions/show" hx-swap="none"><input type="hidden" name="key" value="{{ c.key }}">{{ c.name }} · {{ c.requirements }} <button class="linkish" type="submit">Show again</button></form>{% endfor %}
+</details>
+{%- endif %}

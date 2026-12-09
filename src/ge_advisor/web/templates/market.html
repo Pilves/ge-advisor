@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% set active_page = 'market' %}
+{% block title %}Market{% endblock %}
+{% block head %}<script src="/static/idiomorph-ext.min.js" defer></script>{% endblock %}
+{% block style %}
+  .market-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); margin-bottom: var(--s3); }
+  .market-head h1 { margin: 0; }
+  .market-tabs { display: flex; flex-wrap: wrap; gap: var(--s1); }
+  .market-tabs a { display: flex; align-items: center; min-height: 2rem; padding: 0 var(--s3); border-radius: var(--r2); color: var(--muted); font-weight: 550; text-decoration: none; white-space: nowrap; }
+  .market-tabs a[aria-current] { background: var(--chip-bg); color: var(--fg); font-weight: 700; }
+  @media (hover: hover) and (pointer: fine) { .market-tabs a:hover { color: var(--fg); } }
+  .market-error { margin-bottom: var(--s3); color: var(--fg); }
+  .market-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: 0 0 var(--s3); }
+  .market-filters label { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+  .market-filters label > span { color: var(--muted); font-size: var(--t-sm); white-space: nowrap; }
+  .market-filters .search { flex: 0 1 26rem; }
+  .market-filters .search input { flex: 1; min-width: 8rem; }
+  .market-table td:first-child { min-width: 11rem; }
+  .market-table .sub { white-space: nowrap; }
+  .market-table .pv, .market-table .fresh { display: inline-block; }
+  .market-watch { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); }
+  .market-watch form { margin: 0; }
+  .market-watch .target { display: grid; grid-template-columns: auto 7rem auto; align-items: center; gap: var(--s1) var(--s2); }
+  .market-watch .target label { color: var(--muted); font-size: var(--t-xs); white-space: nowrap; }
+  .market-watch .target input { width: 100%; min-width: 0; text-align: right; }
+  .market-watch .target input[aria-invalid="true"] { border-color: var(--loss); box-shadow: 0 0 0 1px var(--loss); }
+  .market-watch .target .err { grid-column: 1 / -1; margin: 0; max-width: none; }
+  .market-watch .state { flex-basis: 100%; }
+  .market-table tr.invalid-target > td { background: color-mix(in srgb, var(--loss) 8%, transparent); }
+  .market-pages { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); padding: var(--s2) var(--s3); border-top: 1px solid var(--line); }
+  .market-empty { max-width: 60ch; }
+  .market-empty h3 { font-size: var(--t-lg); }
+  .market-empty p { margin: var(--s2) 0; }
+  .guide { margin-top: var(--s3); color: var(--muted); font-size: var(--t-sm); }
+  .guide p { margin: var(--s2) 0 0; }
+  @media (max-width: 40rem) {
+    .market-tabs a { min-height: 2.5rem; }
+    .market-filters { display: grid; grid-template-columns: 1fr 1fr; align-items: end; }
+    .market-filters label { display: grid; gap: var(--s1); }
+    .market-filters .search, .market-filters button { grid-column: 1 / -1; }
+    .market-filters :is(input, select) { width: 100%; min-width: 0; min-height: 2.5rem; }
+    .market-filters > a, .market .ph .tail a { display: inline-flex; align-items: center; min-height: 2.5rem; }
+    .market .ph .tail { margin-left: 0; flex-wrap: wrap; gap: 0 var(--s2); }
+    .market-table, .market-table tbody, .market-table tr { display: block; width: 100%; }
+    .market-table thead { display: none; }
+    .market-table tr { padding: var(--s2) var(--s3); border-bottom: 1px solid var(--line); }
+    .market-table tbody tr:last-child { border-bottom: 0; }
+    .market-table td { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); min-width: 0; padding: var(--s1) 0; border: 0; white-space: normal; }
+    .market-table td::before { content: attr(data-label); flex: none; color: var(--muted); font-size: var(--t-sm); text-align: left; }
+    .market-table td:first-child, .market-table td:last-child { display: block; }
+    .market-table td:first-child::before, .market-table td:last-child::before { content: none; }
+    .market-table .name { display: inline-flex; align-items: center; min-height: 2.5rem; font-size: var(--t-lg); }
+    .market-table .pv, .market-table .fresh { text-align: right; }
+    .market-table .sub { white-space: normal; }
+    .market-watch { align-items: end; }
+    .market-watch button.small, .market-watch .target input { min-height: 2.5rem; }
+    .market-watch .target { flex: 1 1 0; grid-template-columns: minmax(0, 1fr) auto; }
+    .market-watch .target label { grid-column: 1 / -1; }
+    .guide > summary { padding: var(--s3) 0; }
+  }
+{% endblock %}
+{% block content %}
+{% from "_pic.html" import item_pic %}
+{% set item_url = item_icon.lookup() %}
+{#- Compact from 10K, the exact gp under it and in the title; smaller numbers in full. -#}
+{% macro price(v) -%}
+{%- if v is none %}<span class="muted">–</span>
+{%- else %}{% set exact = (v|gp)|replace('-', '−') %}<span class="pv" title="{{ exact }} gp">{% if v|abs >= 10000 %}{{ v|gpk }}<span class="sub">{{ exact }} gp</span>{% else %}{{ exact }}{% endif %}</span>{% endif -%}
+{%- endmacro %}
+<div class="market-head"><h1>Market</h1>
+<nav class="market-tabs" aria-label="Market view">
+<a href="{{ page_url(page if view == 'all' else 1, 'all') }}"{% if view == 'all' %} aria-current="page"{% endif %}>All items</a>
+<a href="{{ page_url(page if view == 'watchlist' else 1, 'watchlist') }}"{% if view == 'watchlist' %} aria-current="page"{% endif %}>Watchlist (<span id="watch-count">{{ watch_count }}</span>)</a>
+<a href="/market/selloffs">Price outlook</a>
+</nav></div>
+<form action="/market" method="get" class="market-filters" role="search">
+<input type="hidden" name="view" value="{{ view }}">
+<label class="search" for="market-search"><span>Item name or ID</span><input type="search" id="market-search" name="q" value="{{ q }}" placeholder="Search items" maxlength="100"></label>
+<label for="market-access"><span>Items</span><select name="access" id="market-access">{% for value, label in [('all', 'All items'), ('f2p', 'Free-to-play'), ('members', 'Members-only')] %}<option value="{{ value }}"{% if access == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+<label for="market-sort"><span>Sort by</span><select name="sort" id="market-sort">{% for value, label in [('name', 'Item name'), ('margin', 'Fresh spread'), ('targets', 'Target reached')] %}<option value="{{ value }}"{% if sort == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+<button type="submit">Search</button>
+{% if q or access != 'all' %}<a href="/market?view={{ view }}">Clear filters</a>{% endif %}
+</form>
+<section class="panel market" id="market-results" aria-labelledby="market-h"
+    hx-target="#market-results" hx-select="#market-results" hx-select-oob="#watch-count"
+    hx-ext="morph" hx-swap="morph:outerHTML show:none" hx-sync="#market-results:queue all">
+{% if error %}<p class="banner err market-error" role="alert">{{ error }} Nothing was changed.</p>{% endif %}
+<div class="ph"><h2 id="market-h">{{ 'Watchlist' if view == 'watchlist' else 'All items' }}</h2><p class="sum"><b>{{ total|gp }}</b> item{{ '' if total == 1 else 's' }}{% if total %} · Page {{ page }} of {{ pages }}{% endif %}</p>{% if target_hits %}<span class="tag good" role="status">{{ target_hits }} target{{ '' if target_hits == 1 else 's' }} reached in these results</span>{% endif %}
+<div class="tail"><span>Checked {{ now|ts }}. Refresh prices to check your targets.</span> <a href="{{ page_url(page) }}" hx-get="{{ page_url(page) }}">Refresh prices</a></div></div>
+{% if rows %}
+<div class="scroll"><table class="grid market-table"><thead><tr><th scope="col">Item</th><th scope="col" class="n">Last instant sell</th><th scope="col" class="n">Last instant buy</th><th scope="col" class="n">Spread after tax</th><th scope="col">Freshness</th><th scope="col">Watchlist</th></tr></thead><tbody>
+{% for r in rows %}
+{%- set sell_age = (now - r.low_time)|age if r.low_time is not none and r.low_time <= now else none %}
+{%- set buy_age = (now - r.high_time)|age if r.high_time is not none and r.high_time <= now else none %}
+{%- set row_url = page_url(page) ~ '#market-item-' ~ r.item_id %}
+<tr id="market-item-{{ r.item_id }}"{% if error_item_id == r.item_id %} class="invalid-target"{% endif %}>
+<td><a class="name item-label" href="{{ item_href(r.item_id, row_url) }}">{{ item_pic(r.item_id, item_url) }}{{ r.name }}</a><span class="sub">{{ 'Members' if r.members else 'Free-to-play' }} · Limit {{ r.buy_limit|gp }}</span></td>
+<td class="n" data-label="Last instant sell">{{ price(r.low) }}</td>
+<td class="n" data-label="Last instant buy">{{ price(r.high) }}</td>
+<td class="n{{ ' neg' if r.margin is not none and r.margin < 0 }}" data-label="Spread after tax">{% if r.margin is not none %}{{ price(r.margin) }}{% if r.bond_conversion %}<span class="sub">Before bond conversion fee</span>{% endif %}{% else %}<span class="muted">Unavailable</span>{% endif %}</td>
+<td data-label="Freshness"><span class="fresh">{% if r.fresh %}<span class="tag">Recent trades</span>{% else %}<span class="tag stale">{{ 'Missing prices' if r.margin is none else 'Stale prices' }}</span>{% endif %}<span class="sub">sell {{ sell_age if sell_age is not none else 'unavailable' }}{{ ' ago' if sell_age is not none and buy_age is none }} · buy {{ buy_age ~ ' ago' if buy_age is not none else 'unavailable' }}</span></span></td>
+<td>
+{% if r.watched %}
+<div class="market-watch">
+{% if r.target_hit %}<span class="state"><span class="tag good">Target reached</span></span>{% elif r.target_margin is not none and not r.fresh %}<span class="small muted state">Target paused until prices are fresh</span>{% endif %}
+<form method="post" action="/watchlist/{{ r.item_id }}" hx-post="/watchlist/{{ r.item_id }}" class="target">
+<input type="hidden" name="action" value="save"><input type="hidden" name="return_to" value="{{ row_url }}">
+<label for="target-{{ r.item_id }}">Target, gp each<span class="sr"> (spread after tax for {{ r.name }})</span></label><input id="target-{{ r.item_id }}" name="target_margin" {% if error_item_id == r.item_id %}type="text" aria-invalid="true" aria-describedby="target-error-{{ r.item_id }}" autofocus{% else %}type="number" min="1" max="9000000000000000" step="1"{% endif %} inputmode="numeric" value="{{ target_value if error_item_id == r.item_id else (r.target_margin if r.target_margin is not none else '') }}" placeholder="No target"><button type="submit" class="small" aria-label="Save target for {{ r.name }}">Save</button>
+{% if error_item_id == r.item_id %}<p class="small err" id="target-error-{{ r.item_id }}">{{ error }}</p>{% endif %}
+</form>
+{% set remove_url = row_url %}
+{% if view == 'watchlist' %}
+  {% set nearest = loop.nextitem if not loop.last else loop.previtem %}
+  {% set remove_url = page_url(page) ~ ('#market-item-' ~ nearest.item_id if nearest else '#market-h') %}
+{% endif %}
+<form method="post" action="/watchlist/{{ r.item_id }}" hx-post="/watchlist/{{ r.item_id }}"><input type="hidden" name="action" value="remove"><input type="hidden" name="return_to" value="{{ remove_url }}"><button class="small" aria-label="Remove {{ r.name }} from watchlist">Remove</button></form>
+</div>
+{% else %}
+<form method="post" action="/watchlist/{{ r.item_id }}" hx-post="/watchlist/{{ r.item_id }}" class="market-watch"><input type="hidden" name="action" value="add"><input type="hidden" name="return_to" value="{{ row_url }}"><button class="small" aria-label="Watch {{ r.name }}">Watch</button></form>
+{% endif %}
+</td></tr>
+{% endfor %}
+</tbody></table></div>
+{% if pages > 1 %}<div class="market-pages">{% if page > 1 %}<a class="btn" href="{{ page_url(page - 1) }}">Previous page</a>{% else %}<span></span>{% endif %}<span class="small muted">{{ page }} / {{ pages }}</span>{% if page < pages %}<a class="btn" href="{{ page_url(page + 1) }}">Next page</a>{% else %}<span></span>{% endif %}</div>{% endif %}
+{% else %}
+<div class="panel-body market-empty"><h3>{{ 'Your watchlist starts here' if view == 'watchlist' and not watch_count else 'No matching items' }}</h3><p>{% if view == 'watchlist' and not watch_count %}Search the market and choose “Watch” to keep prices and spread targets together. Your list is saved on this server.{% elif q or access != 'all' %}Try a shorter name or clear the filters.{% else %}The item catalogue has not arrived yet. Check the market data page for feed status.{% endif %}</p>{% if (q or access != 'all') and (view == 'all' or watch_count) %}<a class="btn" href="/market?view={{ view }}">Clear filters</a>{% elif view == 'watchlist' %}<a class="btn" href="/market">Browse all items</a>{% else %}<a class="btn" href="/quality">Check market data</a>{% endif %}</div>
+{% endif %}
+</section>
+<details class="guide"><summary>How to read spreads and targets</summary><p>Research an item, keep it on your watchlist, and check when its spread reaches your target. <a href="/flip">Find a recommended flip</a></p><p>The spread is the last instant-buy price, minus GE tax and the last instant-sell price. These are separate past trades, not offers you can accept now. Capturing the spread requires patient offers on both sides; it is not a profit forecast or a recommendation.</p><p>A target is reached only when both trades are at most 15 minutes old and the price feed has refreshed within three polling intervals. Stale values remain visible for research, but cannot trigger a target. Choose Refresh prices to check again. Alerts appear in these results.</p><p>Blank out a target and save to clear it while keeping the item watched. Buy limits are reference limits, not your remaining allowance.</p></details>
+{% endblock %}
+{% block scripts %}
+<script>
+  document.addEventListener('DOMContentLoaded', () => {
+    if (!window.Idiomorph) return;
+    Idiomorph.defaults.callbacks.beforeNodeMorphed = (current, incoming) => {
+      if (!current.matches?.('input[name="target_margin"]')) return true;
+      // Another save or a price check may finish while this target is being typed.
+      const editing = current.validity.badInput || current.value !== current.defaultValue;
+      if (!editing || (!current.validity.badInput && current.value === incoming.value)) return true;
+      current.defaultValue = incoming.defaultValue;
+      return false;
+    };
+  });
+  document.addEventListener('htmx:afterRequest', ({detail: {xhr, requestConfig}}) => {
+    if (xhr.status !== 200 || requestConfig.verb !== 'post' ||
+        !requestConfig.path.startsWith('/watchlist/') || new URL(xhr.responseURL).pathname !== '/market') return;
+    const {action, target_margin: target, return_to: back} = requestConfig.parameters;
+    const messages = {
+      add: 'Added to your watchlist.',
+      remove: 'Removed from your watchlist.',
+      save: target ? 'Spread target saved.' : 'Spread target cleared.',
+    };
+    showAppMessage(messages[action]);
+    if (action === 'remove' && document.activeElement === document.body) {
+      const row = document.getElementById(new URL(back, location.href).hash.slice(1));
+      const next = row?.querySelector('a') || document.getElementById('market-h');
+      if (next.tagName !== 'A') next.tabIndex = -1;
+      next.focus({preventScroll: true});
+    }
+  });
+</script>
+{% endblock %}

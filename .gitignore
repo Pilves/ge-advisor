@@ -1,0 +1,19 @@
+# python / uv
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# runtime data
+/data/
+*.db
+*.db-wal
+*.db-shm
+
+# owner's trade files (contain the account name), never commit
+recon/samples/
+
+# local browser verification artifacts (may contain personal trading state)
+.playwright-cli/
+output/playwright/

@@ -1,0 +1,33 @@
+{% from "_pic.html" import item_pic %}
+{% from "_holding_watch.html" import keep_checkbox, watch_group %}
+{#- Items held to sell, from GE Bridge. Context: holdings (see trade_log.holdings_view), now.
+    Plain markup; every fact is in the row dicts. -#}
+{% if holdings and (holdings.rows or holdings.unrecognised or holdings.hold_plans) %}
+<section id="holdings" aria-labelledby="holdings-heading">
+<h2 id="holdings-heading" tabindex="-1">Items to sell</h2>
+{% if holdings.source == 'inventory' %}<p class="small muted">Items you are carrying, from GE Bridge. Costs come from buys GE Bridge saw; carried units it did not see buy have an unknown cost.</p>
+{% else %}<p class="small muted">Buys GE Bridge saw that have not been seen selling{% if holdings.inventory_age_s is not none %}; your inventory was last seen {{ holdings.inventory_age_s|age }} ago{% endif %}. Some may since be banked, used or sold.</p>{% endif %}
+{{ watch_group(holdings.hold_plans, true, positions=true) if holdings.hold_plans }}
+{% if holdings.rows %}
+<div class="scroll"><table class="holdings" aria-labelledby="holdings-heading">
+<thead><tr><th>Item</th><th class="n">Held</th><th class="n">Listed</th><th class="n">Average buy</th><th>Bought</th><th class="n">Break-even</th><th class="n">Suggested sell</th><th class="n">Expected profit</th><th><span class="sr">Actions</span></th></tr></thead>
+<tbody>
+{% for r in holdings.rows %}<tr data-item="{{ r.item_id }}" id="holding-{{ r.item_id }}">
+<td class="inventory-item"><a class="item-label" href="{{ item_href(r.item_id, '/positions#holding-' ~ r.item_id) }}">{{ item_pic(r.item_id, item_url) }}{{ r.name }}</a></td>
+<td class="n" data-label="Held">{{ r.qty|gp }}</td>
+<td class="n" data-label="Listed">{{ r.listed_qty|gp }}</td>
+<td class="n" data-label="Average buy">{% if r.avg_cost is none %}Unknown{% else %}{{ r.avg_cost|gp }} gp{% if r.cost_status == 'partial' %} <span class="small muted">for {{ r.cost_qty|gp }}</span>{% endif %}{% endif %}</td>
+<td data-label="Bought">{% if r.age_s is not none %}{{ r.age_s|age }} ago{% else %}—{% endif %}</td>
+<td class="n" data-label="Break-even">{% if r.break_even is not none %}{{ r.break_even|gp }} gp{% else %}—{% endif %}</td>
+<td class="n inventory-quote" data-label="Suggested sell">{% if r.suggested_ask is not none %}{{ r.suggested_ask|gp }} gp{% if r.verdict == 'hold' %} <span class="small muted">hold at break-even{% if r.market_ask is not none %}; 15-min price {{ r.market_ask|gp }}{% endif %}</span>{% elif r.verdict == 'cut' %} <span class="small muted">{{ r.note }}</span>{% elif r.basis in ('planned', 'market') %} <span class="small muted">{{ {'planned': 'the ask this buy was planned at', 'market': '15-min price'}[r.basis] }}</span>{% endif %}{% elif r.market_ask is not none %}{{ r.market_ask|gp }} gp <span class="small muted">15-min price</span>{% else %}—{% endif %}</td>
+<td class="n inventory-quote" data-label="Expected profit">{% if r.expected_profit_gp is not none %}{{ r.expected_profit_gp|gp }} gp{% else %}—{% endif %}</td>
+<td class="inventory-wide inventory-actions">{% for f in r.flags %}<span class="badge">{{ {'partial_cost': 'Some costs unknown', 'unknown_cost': 'Cost unknown', 'possibly_sold': 'May have sold', 'in_buy_slot': 'May still be in a GE slot'}[f] }}</span> {% endfor %}
+{{ keep_checkbox(r) }}
+<form class="inline" hx-post="/holdings/{{ r.item_id }}/dismiss"><input type="hidden" name="qty" value="{{ r.qty }}"><button type="submit" class="secondary small" aria-label="Not selling {{ r.name }}">Not selling</button></form></td>
+</tr>{% endfor %}
+</tbody></table></div>
+{% endif %}
+{{ watch_group(holdings.hold_plans, false, positions=true) if holdings.hold_plans }}
+{% if holdings.unrecognised %}<p class="small muted">{{ holdings.unrecognised|length }} carried item{{ '' if holdings.unrecognised|length == 1 else 's' }} cannot be priced here: not a tradeable item id (noted items are one of these).</p>{% endif %}
+</section>
+{% endif %}

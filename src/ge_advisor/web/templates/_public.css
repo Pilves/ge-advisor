@@ -1,0 +1,31 @@
+  /* Signed-out pages and the account page: base.html's tokens and type, with room to read. */
+  .pub-bar { justify-content: space-between; min-height: 3.25rem; }
+  .pub-bar .brand { gap: .6rem; font-size: var(--t-lg); letter-spacing: -.01em; }
+  .pub-links { display: flex; align-items: center; gap: var(--s4); }
+  .pub-links > .btn { min-height: 2.25rem; }
+  .pub-links > a:not(.btn) { color: var(--muted); font-weight: 550; text-decoration: none; }
+  @media (hover: hover) and (pointer: fine) { .pub-links > a:not(.btn):hover { color: var(--fg); } }
+  /* The one blue button on a screen: the step to take. */
+  :is(.btn, button).go { background: var(--act-fill); border-color: var(--act-fill); color: var(--act-ink); }
+  @media (hover: hover) and (pointer: fine) { :is(.btn, button).go:hover { background: color-mix(in srgb, var(--act-fill) 86%, #000); border-color: transparent; } }
+  :is(.btn, button).go:active { background: color-mix(in srgb, var(--act-fill) 78%, #000); }
+  :is(.btn, button).big { min-height: 2.75rem; padding: 0 1.15rem; font-size: var(--t-lg); border-radius: var(--r3); }
+  .btn .i, button .i { width: 1.05em; height: 1.05em; }
+  /* A path or link to copy: the number well, set for text that wraps. */
+  .cp.path { justify-content: space-between; gap: .75rem; width: 100%; max-width: 34rem; min-height: 2.5rem; padding: .5rem .7rem; font: 600 var(--t-sm)/1.4 ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .cp.path > span { min-width: 0; }
+  kbd { padding: 0 .3rem; border: 1px solid var(--line-2); border-bottom-width: 2px; border-radius: var(--r1); background: var(--raised); font: 600 var(--t-sm)/1.5 inherit; }
+  /* ge_bridge_folder_help.html */
+  .os-other { margin-top: var(--s3); }
+  .os-other > summary { color: var(--muted); font-size: var(--t-sm); font-weight: 600; }
+  .os { margin: var(--s3) 0 0; }
+  .os b { display: block; margin-bottom: var(--s1); }
+  .os p { margin: var(--s1) 0 0; }
+  .lede { margin: 0 0 var(--s5); color: var(--muted); font-size: var(--t-lg); line-height: 1.55; }
+  .fine { margin: var(--s4) 0 0; color: var(--muted); font-size: var(--t-sm); }
+  .fine .i { margin-right: .3rem; }
+  @media (max-width: 40rem) {
+    .pub-bar { min-height: 3rem; }
+    .pub-links .wide-only { display: none; }
+    :is(.btn, button).big { width: 100%; }
+  }

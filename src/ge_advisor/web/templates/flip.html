@@ -1,0 +1,801 @@
+{% extends "base.html" %}
+{% set active_page = 'flip' %}
+{% set sync_dashboard = true %}
+{% block title %}{% if action_count %}({{ action_count }}) {% endif %}Flip{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/next-steps.css"><script defer src="/static/last-trades.js"></script><script defer src="/static/next-steps.js"></script><script defer src="/static/slot-alerts.js"></script><script src="/static/idiomorph-ext.min.js" defer></script>{% endblock %}
+{% block strip %}{% include "_flip_strip.html" %}{% endblock %}
+{% block style %}
+  /* Status strip */
+  .strip { grid-area: strip; display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 0; min-width: 0; }
+  .fact { display: flex; align-items: center; gap: .4rem; padding: .15rem .85rem; border-left: 1px solid var(--line); white-space: nowrap; }
+  .fact:first-child { border-left: 0; padding-left: 0; }
+  @media (min-width: 100rem) { .fact:first-child { border-left: 1px solid var(--line); padding-left: .85rem; } }
+  .fact .k { color: var(--muted); font-size: .85rem; }
+  .fact .v { font-weight: 700; }
+  .fact a.v { color: inherit; text-decoration: none; }
+  .fact a.v.pos { color: var(--ok); } .fact a.v.neg { color: var(--err); }
+  .fact.warn .k, .fact.warn .v { color: var(--err); }
+  /* Sync ages: amber past the expected sync, red once the page plans around the gap. */
+  a.fact.sync { color: inherit; text-decoration: none; }
+  .fact.sync[data-state="late"] :is(.k, .v) { color: var(--badge-fg); }
+  .fact.sync[data-state="stale"] :is(.k, .v) { color: var(--err); }
+  .fact.sync .lag { color: var(--badge-fg); }
+  .fact.alert { display: block; flex-basis: 100%; margin-bottom: .2rem; padding: .3rem .85rem; background: var(--bad-bg); box-shadow: inset 0 0 0 1px var(--err); border-radius: 2px; color: var(--fg); white-space: normal; }
+  .fact.alert p { margin: 0; max-width: none; }
+  .fact.alert b { color: var(--err); }
+  .fact.budget label { display: flex; align-items: center; gap: .35rem; }
+  .fact.budget input { padding: .15rem .4rem; color: var(--value); font-weight: 800; }
+  .fact.budget input.num { width: 8.5rem; }
+  .fact.budget input.slots { width: 2.6rem; text-align: right; }
+  a.fact.idle { color: var(--badge-fg); text-decoration: none; }
+  a.fact.idle:hover { text-decoration: underline; }
+  .mode-chip { padding: .05rem .5rem; background: var(--badge); color: var(--badge-fg); font-size: .8rem; font-weight: 800; border-radius: 2px; }
+  .dot { width: .55rem; height: .55rem; border-radius: 50%; background: var(--ok); flex: none; }
+  .dot.off { background: transparent; box-shadow: inset 0 0 0 2px var(--badge-fg); }
+  .pips { display: inline-grid; grid-template-columns: repeat(8, .55rem); gap: 2px; }
+  .pip { height: .8rem; background: var(--well); box-shadow: inset 0 0 0 1px var(--line); }
+  .pip.run { background: linear-gradient(to top, var(--run) var(--f), transparent var(--f)); box-shadow: inset 0 0 0 1px var(--run); }
+  .pip.done { background: var(--done); box-shadow: none; }
+  .pip.stale { background: var(--muted); opacity: .45; box-shadow: none; }
+  .refresh { margin-left: .85rem; padding: .25rem .75rem; min-height: 2.2rem; }
+  /* Overnight planning controls and checklist. */
+  .strip .done-btn { margin-left: .5rem; padding: .25rem .75rem; min-height: 2.2rem; }
+  .night-mode .ph .back { margin-left: auto; }
+  .night-mode .ph .back + details.q { margin-left: .5rem; }
+  ol.steps { margin: 0; padding: 0 .8rem .4rem 2.2rem; }
+  ol.steps > li { padding: .45rem 0 .2rem; border-bottom: 1px solid var(--line); }
+  ol.steps > li::marker { color: var(--value); font-weight: 800; }
+  ol.steps h3 { margin: 0 0 .25rem; }
+  ol.steps .none { margin: .1rem 0 .2rem; }
+  table.step td { padding: .25rem .5rem; }
+  table.step td.c-verb { width: 6.5rem; font-weight: 800; color: var(--value); white-space: nowrap; }
+  table.step td.c-verb.keep { color: var(--ok); }
+  table.step td.c-verb.drop { color: var(--err); }
+  table.step td.c-item { font-weight: 650; }
+  table.step td.c-what { white-space: nowrap; }
+  .night-timeline { display: flex; flex-wrap: wrap; gap: .8rem 2rem; margin: 0; padding: .7rem .8rem; list-style: none; border-bottom: 1px solid var(--line); }
+  .night-timeline li { display: grid; gap: .1rem; }
+  .night-timeline span { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .night-orders { padding: .65rem .8rem; }
+  .night-orders h3, .night-orders p { margin: 0 0 .4rem; }
+  .night-offers .c-item { font-weight: 650; }
+  .night-offers th { text-align: left; }
+  .night-checklist, .night-review { margin: .5rem .8rem; }
+  .strip details.q { margin-left: .5rem; }
+
+  /* A previous plan remains readable while GE Bridge confirms its funding. */
+  .ticket-list { min-inline-size: 0; border: 0; padding: 0; margin: 0; }
+  .ticket-list:disabled button, .todo-line button:disabled { cursor: default; }
+  .funding-note { margin: 0; color: var(--warn); }
+  [data-buy-funding-pending] .ph .sum { display: none; }
+
+  /* Sections */
+  #cockpit { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
+  .flip-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s1) var(--s4); margin-bottom: var(--s3); }
+  .flip-head h1 { margin: 0; }
+  .empty { display: flex; align-items: flex-start; gap: .5rem; margin: 0; padding: .55rem .8rem; color: var(--fg); max-width: none; }
+  .empty .i { color: var(--err); margin-top: .2rem; }
+  .empty b { color: var(--title); }
+  #previous-quote { position: sticky; bottom: max(.5rem, env(safe-area-inset-bottom)); z-index: 35; width: fit-content; max-width: 100%; max-height: 35vh; overflow: auto; box-shadow: var(--shadow); display: flex; align-items: baseline; flex-wrap: wrap; gap: .25rem .75rem; padding: .5rem .8rem; border-inline-start: .2rem solid var(--warn); }
+  #previous-quote button { margin-inline-start: auto; }
+  .panel-tools { display: flex; justify-content: flex-end; padding: .3rem .8rem 0; }
+  table.grid { width: 100%; border-collapse: collapse; margin: 0; background: transparent; }
+  .grid th, .grid td { padding: .35rem .65rem; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  .grid thead th { background: var(--row2); font-size: .78rem; padding-top: .3rem; padding-bottom: .3rem; }
+  .grid tbody:last-child tr:last-child > td { border-bottom: 0; }
+  .grid tbody.open tr.row > td { border-bottom-color: transparent; }
+  @media (hover: hover) and (pointer: fine) { .grid tbody:hover > tr > td { background: rgb(255 255 255 / .03); } }
+  .grid .name { font-weight: 650; color: var(--fg); text-decoration: none; }
+  .grid a.name:hover { color: var(--link); text-decoration: underline; }
+  .sub { display: block; font-size: .72rem; color: var(--muted); font-weight: 400; }
+  .qty-sub { display: block; font-size: .72rem; color: var(--muted); text-align: right; }
+
+  /* Sell & offers */
+  .board td { padding-top: .3rem; padding-bottom: .3rem; }
+  .slot-no { width: 2rem; color: var(--muted); font-size: .8rem; text-align: center !important; padding-right: 0 !important; }
+  .side { display: inline-block; min-width: 2.6rem; padding: 0 .3rem; font-size: .7rem; font-weight: 800; letter-spacing: .05em; line-height: 1.3rem; text-align: center; text-transform: uppercase; border-radius: 2px; }
+  .side.BUY { background: var(--buy-bg); color: var(--buy); }
+  .side.SELL { background: var(--sell-bg); color: var(--sell); }
+  .side.HELD { background: var(--row2); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
+  .board .c-item { white-space: nowrap; }
+  .prog { display: flex; align-items: center; gap: .55rem; }
+  .bar { flex: 1; max-width: 8rem; min-width: 4rem; height: .5rem; background: var(--track); border: 1px solid var(--edge-dark); }
+  .bar i { display: block; height: 100%; background: var(--run); }
+  .bar.full i { background: var(--done); }
+  .prog-t { white-space: nowrap; font-size: .9rem; }
+  .c-age [data-past] { color: var(--warn); font-weight: 650; }
+  .act { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .5rem; }
+  .act-t { font-weight: 650; }
+  .act-t.quiet { font-weight: 400; color: var(--muted); }
+  .act-m, .x { font-size: .8rem; color: var(--muted); }
+  /* base.html's form utility .inline is display:flex; a copy button inside text stays inline. */
+  .cp.inline { display: inline-flex; min-width: 5.5rem; }
+  details.ev { flex-basis: 100%; font-size: .85rem; }
+  /* Closed, "Why" sits on the step's line; open, its reasons take their own. */
+  details.ev:not([open]) { flex-basis: auto; }
+  details.ev > summary { display: inline-flex; align-items: center; gap: .15rem; color: var(--link); list-style: none; }
+  details.ev > summary::-webkit-details-marker { display: none; }
+  details.ev[open] > summary .i { transform: rotate(180deg); }
+  details.ev ul { margin: .25rem 0 .1rem; padding-left: 1.1rem; color: var(--muted); max-width: 48rem; }
+  .board tr.needs > td { background: rgb(255 212 71 / .05); }
+  .board tr.needs.collect > td { background: rgb(111 220 99 / .05); }
+  /* Last trades (_macros.html last_trade): market facts, quieter than the prices to type. Amber once
+     a side is older than 15 minutes; a missing side is a dash. */
+  .mkt { display: inline-flex; flex-wrap: wrap; gap: 0 .75rem; font-size: .8rem; color: var(--muted); }
+  .mkt-side { white-space: nowrap; }
+  .mkt b { font-weight: 600; color: var(--fg); }
+  .mkt-a { margin-left: .2rem; }
+  .mkt-side[data-old] :is(b, .mkt-a) { color: var(--warn); }
+  .c-mkt .mkt { display: grid; }
+  /* Buy now's fixed column: a long price or age breaks after its label, never inside a number. */
+  .plan .c-mkt .mkt-side { white-space: normal; }
+  .mkt b, .mkt-a { white-space: nowrap; }
+  button.linkish { padding: 0; border: 0; background: none; box-shadow: none; color: var(--muted); font-size: .8rem; font-weight: 500; text-decoration: underline; text-underline-offset: .18em; }
+
+  /* Offer tables: plan, volume flips, ideas and overnight share columns. */
+  table.plan { table-layout: fixed; }
+  .plan td.c-item { overflow-wrap: anywhere; }
+  .plan .tag { margin-left: .2rem; }
+  col.w-mkt { width: 11.5rem; }
+  col.w-buy, col.w-sell { width: 8.2rem; } col.w-qty { width: 7.6rem; } col.w-profit { width: 6.8rem; } col.w-cost { width: 5.2rem; } col.w-roi { width: 5rem; }
+  col.w-range { width: 8.6rem; }
+  #daylow td.c-range .sub { white-space: normal; }
+  col.w-time { width: 7.6rem; } col.w-vol { width: 6.4rem; } col.w-limit { width: 7.8rem; } col.w-more { width: 2.8rem; }
+  .time { font-size: .85rem; }
+  .time .t1, .time .t2 { display: block; white-space: nowrap; }
+  .time .t2 { color: var(--muted); }
+  .time .lowbid { display: inline-block; white-space: normal; }
+  .more-btn { display: inline-grid; place-items: center; width: 2rem; height: 2rem; padding: 0; background: none; border: 1px solid transparent; box-shadow: none; border-radius: 2px; color: var(--muted); }
+  .more-btn .i { font-size: 1.05rem; transition: transform .2s cubic-bezier(.2, .8, .2, 1); }
+  .more-btn[aria-expanded="true"] .i { transform: rotate(180deg); color: var(--value); }
+  .more-btn .lbl { display: none; }
+  @media (hover: hover) and (pointer: fine) { .more-btn:hover { border-color: var(--edge-light); color: var(--fg); filter: none; } }
+  tr.detail > td { padding: 0 .8rem .7rem 2rem; }
+  .why { display: grid; grid-template-columns: minmax(15rem, 1.1fr) minmax(15rem, 1fr) minmax(13rem, 1fr); gap: 1rem 1.75rem; align-items: start; padding: .7rem .9rem; background: var(--row2); box-shadow: inset 0 0 0 1px var(--line); }
+  .why dl { display: grid; grid-template-columns: auto 1fr; gap: .15rem .9rem; margin: 0; font-size: .85rem; }
+  .why dt { color: var(--muted); }
+  .why dd { margin: 0; text-align: right; }
+  .why ul { margin: 0 0 .4rem; padding-left: 1.1rem; font-size: .85rem; color: var(--muted); }
+  .item-link { display: inline-flex; align-items: center; gap: .3rem; font-weight: 650; font-size: .85rem; }
+  .all-numbers { margin-top: .4rem; font-size: .8rem; }
+  .all-numbers dl { max-height: 14rem; overflow: auto; }
+  figure.range { margin: 0; }
+  .range-wrap { position: relative; padding-right: 4.6rem; }
+  figure.range svg { display: block; width: 100%; height: 5rem; overflow: visible; }
+  figure.range .band { fill: var(--muted); opacity: .18; }
+  figure.range .edge { fill: none; stroke: var(--muted); stroke-width: 1.25; opacity: .75; vector-effect: non-scaling-stroke; }
+  figure.range .ref { stroke: var(--fg); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+  figure.range .ref.sell { stroke: var(--value); }
+  .range-lbl { position: absolute; right: 0; font-size: .72rem; line-height: 1; transform: translateY(-50%); white-space: nowrap; font-weight: 700; }
+  .range-lbl.sell { color: var(--value); }
+  figure.range figcaption { display: flex; justify-content: space-between; gap: 1rem; font-size: .75rem; color: var(--muted); margin-top: .2rem; }
+
+  details.sub-panel { border-top: 1px solid var(--edge-dark); box-shadow: inset 0 1px 0 var(--line); }
+  /* A section folded inside its own panel (Bank, At day low): the heading is the summary. */
+  details.fold > summary { list-style: none; }
+  details.fold > summary::-webkit-details-marker { display: none; }
+  details.sub-panel > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .9rem; padding: .4rem .8rem; list-style: none; }
+  details.sub-panel > summary::-webkit-details-marker { display: none; }
+  details.sub-panel > summary .chev { margin-left: auto; }
+  .filters { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .9rem; padding: .2rem .8rem .5rem; }
+  .seg { display: inline-flex; padding: 2px; background: var(--well); border: 1px solid var(--edge-dark); border-radius: 3px; }
+  .seg label { display: flex; cursor: pointer; }
+  .seg label span { display: flex; align-items: center; min-height: 1.9rem; padding: .1rem .65rem; color: var(--muted); font-size: .85rem; font-weight: 600; border-radius: 2px; }
+  .seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .seg input:checked + span { color: var(--fg); background: var(--surface); box-shadow: inset 0 0 0 1px var(--edge-light); }
+  .seg input:focus-visible + span { outline: 2px solid var(--value); outline-offset: 1px; }
+  .chk { display: inline-flex; align-items: center; gap: .4rem; min-height: 2rem; font-size: .875rem; cursor: pointer; }
+  .ideas td { padding-top: .2rem; padding-bottom: .2rem; font-size: .9rem; }
+  .ideas .name { font-weight: 600; }
+  th button.sort { display: inline-flex; align-items: center; gap: .2rem; padding: 0; border: 0; background: none; box-shadow: none; color: inherit; font: inherit; white-space: nowrap; }
+  th button.sort .i { opacity: 0; font-size: .8rem; }
+  th[aria-sort] button.sort { color: var(--fg); }
+  th[aria-sort] button.sort .i { opacity: 1; }
+  th[aria-sort="ascending"] button.sort .i { transform: rotate(180deg); }
+
+  .later { display: flex; flex-wrap: wrap; gap: .75rem; }
+  .later > details.panel { flex: 1 1 22rem; margin-top: 0; }
+  .later > details[open] { flex-basis: 100%; }
+  .prose p { margin: .4rem 0; max-width: 80ch; color: var(--fg); }
+  .foot { display: flex; flex-wrap: wrap; gap: .35rem 1.5rem; margin-top: 1rem; padding-top: .7rem; border-top: 1px solid var(--line); font-size: .82rem; color: var(--muted); }
+  .foot p { margin: 0; max-width: none; }
+  .foot .right { margin-left: auto; display: flex; gap: 1.2rem; }
+
+  @media (max-width: 80rem) {
+    .why { grid-template-columns: 1fr 1fr; }
+    .why > div:last-child { grid-column: 1 / -1; }
+    .col-vol, col.w-vol { display: none; }
+  }
+  /* Compact controls and strip on phones. */
+  @media (max-width: 40rem) {
+    /* The facts flow in two short lines; the buttons share the row under them. */
+    .strip { display: flex; flex-wrap: wrap; gap: .3rem .9rem; padding: .45rem .6rem .5rem; }
+    .fact, .fact:first-child { padding: 0; border-left: 0; white-space: normal; flex-wrap: wrap; gap: 0 .35rem; }
+    .fact.wide { flex-basis: 100%; }
+    .fact.alert { padding: .3rem .6rem; }
+    .fact.budget input.num { width: 7.5rem; }
+    .refresh, .strip .done-btn { flex: 1 1 auto; justify-content: center; margin: .15rem 0 0; }
+    /* A step in two lines: the verb and item, then what to enter and its note side by side. */
+    table.step td.c-verb { width: auto; }
+    table.step td.c-item { flex: 1 0 calc(100% - 7rem); }
+    table.step td.c-what { white-space: normal; }
+    table.step td.c-note { flex: 1 1 auto; }
+    ol.steps { padding-left: 1.6rem; padding-right: .4rem; }
+    .strip details.q { align-self: center; margin: .15rem 0 0; }
+    .strip details.q .q-body { right: 0; }
+
+  }
+  /* Switch before the fixed price columns squeeze out the item name in a snapped window. */
+  @media (max-width: 86rem) {
+    .night-offers tr { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; padding: .6rem 0; }
+    .night-offers .c-item, .night-offers .c-cost { grid-column: 1 / -1; }
+    table.grid.step tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .6rem; padding: .4rem .2rem; }
+    table.grid, table.grid tbody { display: block; }
+    table.grid thead, table.grid colgroup { display: none; }
+    table.grid tr { display: grid; }
+    table.grid tbody + tbody { border-top: 1px solid var(--line); }
+    table.grid td { display: block; border: 0; padding: 0; text-align: left; }
+    table.grid td.n { text-align: left; }
+    table.grid [data-label]::before { content: attr(data-label); display: block; font-size: .72rem; color: var(--muted); font-weight: 400; }
+
+    /* A slot in three lines: what and its status; progress, age and price; the step. */
+    .board tr { grid-template-columns: 1rem auto 1fr auto auto; grid-template-areas: "no side item item verdict" ". prog prog age price" ". mkt mkt mkt mkt" ". act act act act"; gap: .25rem .5rem; padding: .5rem .65rem .55rem .75rem; align-items: center; }
+    .board td.slot-no { grid-area: no; width: auto; text-align: left !important; }
+    .board td.c-side { grid-area: side; }
+    .board td.c-item { grid-area: item; min-width: 0; white-space: normal; }
+    .board td.c-age { grid-area: age; font-size: .8rem; }
+    .board td.c-prog { grid-area: prog; }
+    .board td.c-price { grid-area: price; text-align: right; font-size: .875rem; }
+    .board td.c-verdict { grid-area: verdict; justify-self: end; }
+    .board td.c-act { grid-area: act; min-width: 0; }
+    .board td.c-mkt { grid-area: mkt; }
+    .board .c-mkt .mkt { display: flex; }
+    .board .bar { min-width: 1rem; max-width: none; }
+    .board .prog, .board .prog-t, .board .c-price, .board .c-verdict { min-width: 0; white-space: normal; }
+    .board .v, .board .tag { max-width: 100%; height: auto; white-space: normal; }
+    .board .c-price, .plan td.n, .bank td.n { white-space: normal; overflow-wrap: anywhere; }
+    .board tr.needs { background: rgb(255 212 71 / .05); }
+    .board tr.needs.collect { background: rgb(111 220 99 / .05); }
+    .board tr.needs > td, .board tr.needs.collect > td { background: none; }
+
+    .grid .cp { min-width: 0; white-space: normal; overflow-wrap: anywhere; width: 100%; min-height: 3.3rem; flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; padding: .3rem .6rem; font-size: 1.05rem; }
+    .grid .cp .cp-l { display: block; font-size: .7rem; font-weight: 550; color: var(--muted); }
+    .grid .cp > i { position: absolute; top: .5rem; right: .5rem; }
+    .grid .cp.inline { width: auto; min-width: 6.5rem; min-height: 2.6rem; }
+    .grid .cp.lite { background: var(--well); border-color: var(--edge-dark); box-shadow: inset 0 1px 0 #000; }
+    .grid .cp.lite > i { opacity: 1; }
+
+    table.plan { table-layout: auto; }
+    .plan tr.row { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-areas: "item item more" "buy sell qty" "profit cost roi" "time time limit"; gap: .45rem; padding: .6rem .65rem .7rem; }
+    .ideas tr.row { grid-template-areas: "item item item" "buy sell qty" "profit cost roi" "time time limit"; }
+    .plan.compact tr.row { grid-template-areas: "item item more" "buy sell qty" "low high profit"; }
+    .plan td.c-mkt, .plan .c-mkt .mkt { display: contents; }
+    .plan .mkt-side[data-side="low"] { grid-area: low; } .plan .mkt-side[data-side="high"] { grid-area: high; }
+    .plan .mkt-side { white-space: normal; font-size: .875rem; }
+    .plan .mkt-l { display: block; font-size: .72rem; }
+    .plan td.c-item { grid-area: item; }
+    .plan td.c-buy { grid-area: buy; } .plan td.c-sell { grid-area: sell; } .plan td.c-qty { grid-area: qty; }
+    .plan td.c-cost { grid-area: cost; } .plan td.c-profit { grid-area: profit; } .plan td.c-roi { grid-area: roi; }
+    .plan td.c-time { grid-area: time; } .plan td.c-limit { grid-area: limit; } .plan td.c-vol { display: none !important; }
+    .plan td.c-more { grid-area: more; justify-self: end; align-self: start; }
+    .ideas td.c-more { display: none; }
+    .dips tr.row { grid-template-areas: "item item item" "buy sell qty" "profit cost roi" "time time limit"; }
+    #daylow .dips tr.row { grid-template-areas: "item item item" "buy sell qty" "profit cost roi" "range range time"; }
+    .dips td.c-range { grid-area: range; }
+    .hold tr.row { grid-template-areas: "item item item" "sell qty profit" "time time time"; }
+    .qty-sub { text-align: left; }
+    .time .t1, .time .t2 { display: inline; }
+    .more-btn { width: auto; padding: 0 .5rem; gap: .2rem; display: inline-flex; border-color: var(--edge-light); }
+    .more-btn .lbl { display: inline; font-size: .85rem; font-weight: 650; color: var(--link); }
+    tr.detail { display: block !important; }
+    tr.detail[hidden] { display: none !important; }
+    tr.detail > td { padding: 0 .65rem .7rem; }
+    .why { grid-template-columns: minmax(0, 1fr); padding: .6rem; }
+    .why > div:last-child { grid-column: auto; }
+    .bank tr.row { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-areas: "item item gain" "sell sell qty" "usual now proceeds"; gap: .45rem; padding: .6rem .65rem .7rem; }
+    .bank td.c-item { grid-area: item; } .bank td.c-gain { grid-area: gain; text-align: right; } .bank td.c-gain::before { content: none !important; }
+    .bank td.c-sell { grid-area: sell; } .bank td.c-qty { grid-area: qty; }
+    .bank td.c-usual { grid-area: usual; } .bank td.c-now { grid-area: now; } .bank td.c-proc { grid-area: proceeds; }
+    .buy-limits tr, .reasons tr { display: grid !important; grid-template-columns: 1fr auto; gap: .2rem .6rem; padding: .45rem .65rem; border: 0 !important; margin: 0 !important; }
+    .buy-limits td, .reasons td { display: block !important; text-align: left !important; }
+    .buy-limits tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .buy-limits td:first-child, .buy-limits td:last-child { grid-column: 1 / -1; }
+    .later > details.panel { flex-basis: 100%; }
+    /* A folded section's summary: its words on the left, the chevron beside them, not under them. */
+    :is(details.sub-panel, details.fold, #overnight) > summary { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: .5rem; }
+    :is(details.sub-panel, details.fold, #overnight) > summary > :not(.chev) { grid-column: 1; margin-left: 0; }
+    :is(details.sub-panel, details.fold, #overnight) > summary > .chev { grid-column: 2; grid-row: 1 / span 3; margin-left: 0; }
+    .foot .right { margin-left: 0; }
+    .seg { max-width: 100%; flex-wrap: wrap; }
+    table.ideas thead { display: block; }
+    table.ideas thead tr { display: flex; flex-wrap: wrap; padding: .25rem .65rem; gap: .2rem .75rem; }
+    table.ideas th { padding: 0; background: transparent; border: 0; }
+    table.ideas th:first-child, table.ideas th:last-child { display: none; }
+    table.ideas button.sort { min-height: 2rem; }
+  }
+  @media (min-width: 40.01rem) and (max-width: 86rem) {
+    .plan tr.row, .bank tr.row, .conv tr.row { align-items: start; }
+    .plan.compact tr.row {
+      grid-template-columns: minmax(8rem, 2fr) repeat(3, minmax(0, 1fr)) auto;
+      grid-template-areas: "item buy sell qty more" "low high profit profit profit";
+    }
+    .board tr {
+      grid-template-columns: auto auto minmax(0, 1.5fr) minmax(0, 1.4fr) auto minmax(0, 1fr);
+      grid-template-areas: "no side item prog age price" ". verdict act act mkt mkt";
+    }
+    .board td.c-verdict { justify-self: start; }
+    .board .c-mkt .mkt { display: grid; }
+    .plan .cp, .conv .cp, .bank .cp { min-height: 2.6rem; font-size: 1rem; }
+    .why { grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); }
+  }
+  @media (max-width: 40rem) {
+    .board tr {
+      grid-template-columns: 1rem auto minmax(0, 1fr) auto;
+      grid-template-areas: "no side item item" ". verdict verdict verdict" ". prog prog age" ". price price price" ". mkt mkt mkt" ". act act act";
+    }
+    .board td.c-verdict { justify-self: start; }
+    .board td.c-price { text-align: left; }
+    .grid .cp { font-size: .95rem; }
+    .todo-line .cp { white-space: normal; overflow-wrap: anywhere; }
+  }
+  @media (max-width: 26rem) {
+    .plan .cp > i, .conv .cp > i, .bank .cp > i { display: none; }
+    .plan .cp[data-copied], .bank .cp[data-copied], .conv .cp[data-copied] { background: var(--good-bg); }
+  }
+{% endblock %}
+{% block content %}
+{% if night_mode or morning_mode %}
+<h1 class="sr">Flip</h1>
+{% else %}
+<header class="flip-head">
+  <h1>Flip</h1>
+  <nav class="section-links" aria-label="Flip sections">
+    <a href="#sell">Sell &amp; offers</a><a href="#buy">Buy now</a><a href="#overnight" data-open="overnight">Overnight picks</a>
+  </nav>
+</header>
+{% endif %}
+{% set item_url = item_icon.lookup() %}
+<div id="cockpit">
+<p id="refresh-problems" class="banner" role="status" hidden></p>
+{%- if night_mode %}
+{% include "_flip_night.html" %}
+{%- elif morning_mode %}
+{% include "_flip_morning.html" %}
+{%- else %}
+{% include "_next_steps.html" %}
+{% include "_flip_sell.html" %}
+{% include "_flip_buy.html" %}
+{% include "_flip_overnight.html" %}
+{% include "_flip_bank.html" %}
+{% include "_flip_later.html" %}
+{% include "_flip_daylow.html" %}
+{%- endif %}
+<aside id="previous-quote" class="panel" aria-label="Previous offer" hidden>
+  <strong></strong><span></span><button type="button" class="small">Dismiss</button>
+</aside>
+</div>
+<footer class="foot">
+  <p>Prices from the OSRS Wiki · <a href="/quality">Data health</a></p>
+  <p>Estimates from market history; you place every offer yourself.</p>
+  <p class="right">{% if not (morning_mode or night_mode) %}<a href="#how" data-open="how">How this works</a>{% endif %}<a href="#main-content">Back to top</a></p>
+</footer>
+{% endblock %}
+{% block scripts %}
+<script>
+{% include "_refresh_errors.js" %}
+  // Only a real open asks for HTML and records recommendations as shown.
+  function setupOvernight(night, foregroundBusy, refresh) {
+    const preloadUrl = night.dataset.preload;
+    let timer, warming = false, disabled = false, nextWarm = 0, backoff = 2_000;
+    function scheduleWarm(delay = 0) {
+      clearTimeout(timer);
+      if (!preloadUrl || disabled || warming || document.hidden || night.open || document.readyState !== 'complete') return;
+      timer = setTimeout(() => {
+        if (window.requestIdleCallback) window.requestIdleCallback(warm, {timeout: 2_000});
+        else warm();
+      }, Math.max(delay, nextWarm - Date.now()));
+    }
+    async function warm() {
+      if (disabled || warming || document.hidden || night.open) return;
+      if (Date.now() < nextWarm || foregroundBusy()) {
+        scheduleWarm(500);
+        return;
+      }
+      warming = true;
+      try {
+        const response = await fetch(preloadUrl, {cache: 'no-store', priority: 'low', redirect: 'manual'});
+        if (response.status === 204) {
+          // Keep the part inside the public cache's 30-second hot window on a visible page.
+          backoff = 2_000;
+          nextWarm = Date.now() + 20_000;
+        } else if (response.status === 408 || response.status === 429 || response.status >= 500) {
+          const header = response.headers.get('Retry-After');
+          const after = header && (/^\d+$/.test(header) ? Date.now() + Number(header) * 1000 : Date.parse(header));
+          nextWarm = Math.max(after || 0, Date.now() + backoff);
+          backoff = Math.min(60_000, backoff * 2);
+        } else disabled = true;
+      } catch {
+        nextWarm = Date.now() + backoff;
+        backoff = Math.min(60_000, backoff * 2);
+      } finally {
+        warming = false;
+        scheduleWarm();
+      }
+    }
+    function opened() {
+      if (night.hasAttribute('data-lazy')) {
+        if (night.dataset.loading) return;
+        night.dataset.loading = '1';
+      }
+      refresh(night);
+    }
+    night.addEventListener('toggle', () => {
+      if (night.open) opened();
+      scheduleWarm();
+    });
+    addEventListener('load', () => scheduleWarm(), {once: true});
+    addEventListener('visibilitychange', () => scheduleWarm());
+    if (night.open) opened();
+    else scheduleWarm();
+  }
+  // Morph sections in place to retain scroll, open panels, expanded rows and copied ticks.
+  addEventListener('DOMContentLoaded', () => {
+    Idiomorph.defaults.ignoreActiveValue = true;
+    Idiomorph.defaults.callbacks.beforeNodeMorphed = (current, incoming) => {
+      if (current.id && current.matches?.('tbody, tr') && current.isEqualNode(incoming)) return false;
+      if (current.id === 'daylow' && incoming.dataset.buyFundingPending && current.querySelector('tbody[id]')) incoming.hidden = false;
+      if (current.matches?.('fieldset.ticket-list') && incoming.disabled) {
+        current.disabled = true;
+        return false;
+      }
+    };
+    Idiomorph.defaults.callbacks.beforeAttributeUpdated = (name, el) => {
+      if (name === 'open' && el.tagName === 'DETAILS') return false;
+      if (name === 'aria-expanded' && el.matches('[data-why]')) return false;
+      if (name === 'hidden' && el.matches('tr.detail')) return false;
+      if (name === 'class' && el.matches('tbody')) return false;
+      if (name === 'value' && el.matches('.budget input') && el.value !== el.defaultValue) return false;
+      if (name === 'data-copied' || name === 'checked') return false;
+      return true;
+    };
+    // Keep the terms the player started entering available if that offer changes or leaves.
+    const previous = document.getElementById('previous-quote');
+    let working = null;
+    const itemName = row => (row?.querySelector('.c-item .name') || row?.querySelector('.c-item'))?.textContent.trim();
+    const terms = row => Array.from(row.querySelectorAll('button[data-copy]'), button =>
+      button.dataset.copyLabel + ' ' + BigInt(button.dataset.copy).toLocaleString('en-US')).join(' · ');
+    function checkWorkingQuote() {
+      if (!working) return;
+      const group = document.getElementById(working.id);
+      const row = group?.matches('tbody') ? group.rows[0] : group;
+      const stillShown = row && !row.closest('[hidden]') && (!working.card || working.card.isConnected);
+      previous.hidden = Boolean(stillShown && terms(row) === working.terms && itemName(row) === working.item);
+    }
+    previous?.querySelector('button').addEventListener('click', () => {
+      working = null;
+      previous.hidden = true;
+    });
+    document.addEventListener('click', event => {
+      const button = event.target.closest('button[data-copy], button[data-why]');
+      if (!button || button.matches(':disabled')) return;
+      const card = button.closest('li[data-key]');
+      const row = card ? document.getElementById(card.dataset.key.split('/')[1]) : button.closest('tr');
+      if (!row) return;
+      const line = row.matches('tbody') ? row.rows[0] : row;
+      const item = itemName(line);
+      const id = line.id || line.closest('tbody')?.id;
+      if (!id || !item) return;
+      working = {id, item, card, terms: terms(line)};
+      previous.querySelector('strong').textContent = 'Previous offer · ' + item;
+      previous.querySelector('span').textContent = working.terms;
+      previous.hidden = true;
+    });
+    const sections = () => [...document.querySelectorAll('[data-section]')];
+    const copyingUntil = new Map();
+    function copying(event) {
+      if (event.type === 'keydown' && event.key !== 'Enter' && event.key !== ' ') return;
+      const section = event.target.closest('button[data-copy]')?.closest('[data-section]');
+      if (section) copyingUntil.set(section.id, Date.now() + 1_000);
+    }
+    for (const type of ['pointerdown', 'keydown', 'click']) document.addEventListener(type, copying, true);
+    // A sync or previously in-flight request can finish before htmx has focused the new Undo.
+    const undoUntil = new Map();
+    document.addEventListener('mouseout', (event) => {
+      const table = event.target.closest?.('table');
+      if (table && !table.contains(event.relatedTarget)) {
+        for (const el of table.querySelectorAll('.ignored-line [style]')) el.removeAttribute('style');
+      }
+    });
+    document.addEventListener('htmx:beforeRequest', ({detail}) => {
+      if (detail.elt?.classList?.contains('ignore-btn')) {
+        const section = detail.elt.closest('[data-section]');
+        if (section) undoUntil.set(section.id, Date.now() + 5000);
+      }
+    });
+    // Leave time to read Undo and keep it available while the pointer or keyboard is on it.
+    const busy = (el) => {
+      if (Date.now() < (undoUntil.get(el.id) || 0) && el.querySelector('.ignore-btn.htmx-request, .ignored-line button')) return true;
+      if (el.querySelector('table:hover .ignored-line button, .ignored-line button:focus-visible')) return true;
+      if (Date.now() < (copyingUntil.get(el.id) || 0)) return true;
+      const active = document.activeElement;
+      if (active && el.contains(active) && (active.isContentEditable ||
+          active.matches('textarea, select, input:not([type]), input:is([type=text],[type=number],[type=search],[type=email],[type=url],[type=password])'))) return true;
+      const selection = window.getSelection();
+      return selection && !selection.isCollapsed && (el.contains(selection.anchorNode) || el.contains(selection.focusNode));
+    };
+    document.addEventListener('htmx:beforeSwap', (event) => {
+      const el = event.detail.target;
+      // A placeholder never replaces rows already shown; the complete answer will.
+      if (el.matches('[data-section]') && el.querySelector('tbody[id]') &&
+          /\sdata-placeholder[\s>=]/.test(event.detail.serverResponse || '')) {
+        event.detail.shouldSwap = false;
+        return;
+      }
+      if (el.matches('[data-section]') && busy(el)) {
+        el.dataset.pending = '';
+        event.detail.shouldSwap = false;
+      }
+    });
+    const idle = (el) => el.id === 'overnight' && (!el.open || el.hasAttribute('data-lazy') && !el.dataset.loading);
+    const {failures, display: displayFailures} = trackSectionRefreshes();
+    const following = new Set();
+    const startedWaits = new WeakSet();
+    const waitSelector = 'i[id^="upd-"][hx-get]';
+    document.addEventListener('htmx:beforeRequest', ({detail}) => {
+      if (detail.elt?.matches(waitSelector)) {
+        startedWaits.add(detail.elt);
+        following.delete(detail.target.id);
+      }
+    });
+    function loading(el) {
+      if (el.matches('.htmx-request') || el.querySelector('.htmx-request')) return true;
+      // A stale-cache marker schedules its own GET 200 ms after insertion. Let it read the
+      // new state before starting another render for this panel.
+      const wait = el.querySelector(waitSelector);
+      return wait && !startedWaits.has(wait);
+    }
+    function refresh(el, force = false) {
+      const failure = failures.get(el.id);
+      if (failure?.retryAt > Date.now() && !(force && failure.retryAt === Infinity)) return;
+      if (!force && idle(el)) return;
+      if (!force && busy(el)) { el.dataset.pending = ''; return; }
+      delete el.dataset.pending;
+      if (loading(el)) { following.add(el.id); return; }
+      following.delete(el.id);
+      htmx.trigger(el, 'cockpit-refresh');
+    }
+    document.addEventListener('holdings-changed', () => {
+      document.dispatchEvent(new Event('cockpit:data-change'));
+      refreshAll();
+    });
+    let lastAll = Date.now();
+    function pollSection(el) {
+      // A server-side recalculation can also have a wait request running inside the section.
+      if (el && !loading(el)) refresh(el);
+    }
+    function refreshAll(update = refresh) {
+      lastAll = Date.now();
+      for (const el of sections()) update(el);
+    }
+    document.addEventListener('htmx:afterRequest', ({detail}) => {
+      const id = detail.target?.closest('[data-section]')?.id;
+      // 204 "no change yet": the section keeps what it shows and waits for the newer result.
+      const wait = detail.xhr?.status === 204 && detail.xhr.getResponseHeader('X-Cockpit-Wait');
+      // Data that arrived meanwhile is asked for at once (a sale leaves Sell without waiting).
+      if (wait && id) {
+        const arrived = following.delete(id);
+        queueMicrotask(() => {
+          const el = document.getElementById(id);
+          if (el && arrived) pollSection(el);
+          else if (el) htmx.ajax('GET', wait, {source: el, target: el, swap: 'morph:outerHTML'});
+        });
+      } else if (following.has(id)) queueMicrotask(() => pollSection(document.getElementById(id)));
+    });
+    const refreshStrip = () => { const strip = document.getElementById('strip'); if (strip) refresh(strip); };
+    // Data arrivals: new game state or prices refresh every section, a sync that only confirmed
+    // what is shown refreshes the strip's ages. The server folds a burst into one message. On
+    // reconnecting, everything refreshes once for what was missed. Pings every 15 s tell a live
+    // stream from one a sleeping phone or a dropped network cut without saying so.
+    let stream = null, streamUp = false, heard = 0;
+    // The one tab that plays slot alerts (slot-alerts.js) keeps its stream while hidden.
+    const alerting = () => Boolean(window.slotAlerts?.keepsStream());
+    let subscribedBefore = false;
+    function connect() {
+      stream?.close();
+      streamUp = false;
+      const source = stream = new EventSource('/flip/stream');
+      source.addEventListener('open', () => {
+        if (stream !== source) return;
+        streamUp = true;
+        if (subscribedBefore) htmx.trigger(document.body, 'ignore-changed');
+        subscribedBefore = true;
+        heard = Date.now();
+        // A save can land between the page render and the first stream subscription.
+        document.dispatchEvent(new Event('cockpit:data-change'));
+        document.dispatchEvent(new Event('cockpit:prices'));
+        refreshAll();
+      });
+      source.addEventListener('ping', () => { if (stream === source) heard = Date.now(); });
+      source.addEventListener('sync', (e) => {
+        if (stream !== source) return;
+        heard = Date.now();
+        const topics = JSON.parse(e.data);
+        if (topics.includes('ignored')) htmx.trigger(document.body, 'ignore-changed');
+        // The rows' last trades update on their own (last-trades.js), without a section render.
+        if (topics.includes('prices')) document.dispatchEvent(new Event('cockpit:prices'));
+        if (topics.includes('bridge') || topics.includes('prices') || topics.includes('ignored')) {
+          document.dispatchEvent(new Event('cockpit:data-change'));
+          refreshAll();
+        } else refreshStrip();
+      });
+      source.addEventListener('error', () => {
+        if (stream !== source) return;
+        streamUp = false;
+        // EventSource retries by itself unless the server refused it outright.
+        if (source.readyState === EventSource.CLOSED) setTimeout(() => {
+          if (stream === source && (!document.hidden || alerting())) connect();
+        }, 5_000);
+      });
+    }
+    if ('EventSource' in window && document.visibilityState !== 'hidden') connect();
+    // A hidden tab lets go of its stream: through tailscale serve the app is plain HTTP/1.1, where a
+    // browser keeps at most six connections to it, so open tabs must not hold them all. Coming back
+    // (or a phone waking up) reconnects, which refreshes what was missed.
+    addEventListener('visibilitychange', () => {
+      if (document.hidden) { if (!alerting()) { stream?.close(); stream = null; streamUp = false; } }
+      else if ('EventSource' in window) { if (!streamUp) connect(); }
+      else refreshAll(pollSection);
+    });
+    // Poll a visible disconnected page inside one ten-second save cycle. Healthy streams
+    // need only the occasional safety refresh.
+    setInterval(() => {
+      if (document.hidden && !alerting()) return;
+      // A tab that took over the alerts while hidden had let go of its stream.
+      if (document.hidden && !stream && 'EventSource' in window) connect();
+      if (streamUp && Date.now() - heard > 40_000) connect();
+      if (!streamUp || Date.now() - lastAll >= 300_000) refreshAll(pollSection);
+    }, 5_000);
+    // A sync fact turns late or stale on time, on the server's clock (base.html's ages). Stale
+    // changes what the page plans, so everything refreshes; late refreshes the strip, which then
+    // names the late feed.
+    let turnedAt = 0;
+    setInterval(() => {
+      const now = serverNow();
+      if (typeof expireDayBuys === 'function' && expireDayBuys(now)) {
+        checkWorkingQuote();
+        refresh(document.getElementById('buy'), true);
+      }
+      for (const el of document.querySelectorAll('[data-patience-at]')) {
+        const past = now >= Number(el.dataset.patienceAt);
+        if (el.hasAttribute('data-past') !== past) el.toggleAttribute('data-past', past);
+      }
+      const night = document.querySelector('#night[data-buy-until]');
+      if (night && now >= Number(night.dataset.buyUntil)) {
+        delete night.dataset.buyUntil;
+        const bids = night.querySelector('#night-orders');
+        if (bids) bids.hidden = true;
+        refresh(night, true);
+      }
+      for (const el of document.querySelectorAll('.fact.sync')) {
+        const stale = el.dataset.staleAt && now > Number(el.dataset.staleAt);
+        const late = el.dataset.lateAt && now > Number(el.dataset.lateAt);
+        const state = stale ? 'stale' : late ? 'late' : 'fresh';
+        if (el.dataset.state === 'none' || state === el.dataset.state) continue;
+        el.dataset.state = state;
+        // At most one refresh per few seconds, should the server's clock still disagree.
+        if (Date.now() - turnedAt < 5_000) continue;
+        turnedAt = Date.now();
+        if (state === 'stale') refreshAll(); else refreshStrip();
+      }
+    }, 1_000);
+    // Resume when a copy, text edit or selection finishes.
+    setInterval(() => {
+      if (document.hidden) return;
+      if (failures.size) displayFailures();
+      for (const el of sections()) {
+        if ('pending' in el.dataset && !busy(el)) refresh(el);
+      }
+      for (const [id, failure] of failures) {
+        if (failure.retryAt <= Date.now()) pollSection(document.getElementById(id));
+      }
+    }, 1000);
+    addEventListener('click', (e) => {
+      if (e.target.closest('[data-refresh-all]')) {
+        lastAll = Date.now();
+        sections().forEach((el) => { if (!idle(el)) refresh(el, true); });
+        showAppMessage('Refreshing prices and offers');
+      }
+    });
+    const night = document.getElementById('overnight');
+    if (night) setupOvernight(night, () => sections().some(loading), refresh);
+    addEventListener('htmx:afterSettle', () => {
+      // A refreshed number is a new number: drop ticks whose value changed.
+      for (const el of document.querySelectorAll('[data-copied]')) {
+        if (el.dataset.copied !== el.dataset.copy) delete el.dataset.copied;
+      }
+      const count = Number(document.getElementById('sell')?.dataset.actions || 0);
+      document.title = (count ? `(${count}) ` : '') + 'Flip · ge-advisor';
+      applyIdeas();
+      checkWorkingQuote();
+    });
+    // Expandable reasoning rows.
+    addEventListener('click', (e) => {
+      const button = e.target.closest('button[data-why]');
+      if (!button) return;
+      const open = button.getAttribute('aria-expanded') !== 'true';
+      button.setAttribute('aria-expanded', String(open));
+      document.getElementById(button.dataset.why).hidden = !open;
+      button.closest('tbody').classList.toggle('open', open);
+    });
+    // More ideas: client-side price band, cash fit and column sort over the server's rows.
+    const ui = { band: 'all', fits: false, sort: null, dir: -1 };
+    function applyIdeas() {
+      const table = document.querySelector('table.ideas');
+      if (!table) return;
+      const filters = table.closest('#ideas');
+      filters.querySelector(`input[name="band"][value="${ui.band}"]`).checked = true;
+      filters.querySelector('input[data-filter="fits"]').checked = ui.fits;
+      const bodies = [...table.tBodies];
+      const inBand = { all: () => true, low: (b) => b < 10_000, mid: (b) => b >= 10_000 && b <= 1_000_000, high: (b) => b > 1_000_000 }[ui.band];
+      let shown = 0;
+      for (const body of bodies) {
+        const ok = inBand(Number(body.dataset.bid)) && !(ui.fits && body.dataset.cash === '1');
+        body.hidden = !ok;
+        shown += ok;
+      }
+      const key = ui.sort || 'rank';
+      const dir = ui.sort ? ui.dir : 1;
+      bodies.sort((a, b) => (Number(a.dataset[key]) - Number(b.dataset[key])) * dir);
+      const focused = document.activeElement;
+      for (const [index, body] of bodies.entries()) {
+        const at = table.tBodies[index];
+        if (body === at) continue;
+        if (table.moveBefore) table.moveBefore(body, at);
+        else table.insertBefore(body, at);
+      }
+      if (focused !== document.activeElement && table.contains(focused) && !focused.closest('[hidden]')) {
+        focused.focus({preventScroll: true});
+      }
+      for (const th of table.tHead.querySelectorAll('th')) {
+        const s = th.querySelector('[data-sort]')?.dataset.sort;
+        if (s && s === ui.sort) th.setAttribute('aria-sort', ui.dir > 0 ? 'ascending' : 'descending'); else th.removeAttribute('aria-sort');
+      }
+      const count = document.querySelector('[data-ideas-count]');
+      if (count) count.textContent = `${shown} of ${bodies.length} shown`;
+    }
+    addEventListener('click', (e) => {
+      const sort = e.target.closest('button[data-sort]');
+      if (!sort) return;
+      const key = sort.dataset.sort;
+      if (ui.sort === key) { if (ui.dir === -1) ui.dir = 1; else { ui.sort = null; ui.dir = -1; } } else { ui.sort = key; ui.dir = -1; }
+      applyIdeas();
+    });
+    addEventListener('change', (e) => {
+      if (e.target.name === 'band') { ui.band = e.target.value; applyIdeas(); }
+      else if (e.target.dataset.filter === 'fits') { ui.fits = e.target.checked; applyIdeas(); }
+    });
+    if (document.querySelector('.flip-head')) {
+      // Direct links and browser history should reveal the same panel as an in-page jump.
+      const revealPanel = () => {
+        const id = location.hash.slice(1);
+        const target = document.getElementById(id);
+        if (!target) {
+          // An offer can clear or leave the plan while its item page is open.
+          const section = /^(plan|vol|idea|daylow)-/.test(id) ? 'buy'
+            : /^(slot|held|watch|bank)-/.test(id) ? 'sell' : null;
+          if (section) document.getElementById(section)?.scrollIntoView();
+        }
+        for (let fold = target?.closest('details'); fold; fold = fold.parentElement.closest('details')) {
+          fold.open = true;
+        }
+      };
+      addEventListener('hashchange', revealPanel);
+      revealPanel();
+    }
+    addEventListener('click', (e) => {
+      const opener = e.target.closest('[data-open]');
+      if (opener) document.getElementById(opener.dataset.open)?.setAttribute('open', '');
+    });
+  });
+</script>
+{% endblock %}

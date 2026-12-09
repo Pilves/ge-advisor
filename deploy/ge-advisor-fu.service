@@ -1,0 +1,8 @@
+[Unit]
+Description=Read the saved Flipping Utilities slot snapshot
+
+[Service]
+Type=oneshot
+Environment=FU_SSH_TARGET=you@game-pc
+ExecStart=/usr/bin/python3 %h/.local/share/ge-advisor/fu_bridge.py
+TimeoutStartSec=35

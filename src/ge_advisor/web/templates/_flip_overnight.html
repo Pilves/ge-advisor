@@ -1,0 +1,84 @@
+{#- Overnight: low bids to leave while away, a different rule from Buy now (same cash). Collapsed
+    and loaded on demand: without `night` this is the shell the first paint shows. Context: night
+    (cockpit.Cockpit.night), night_rows, night_params, open_overnight, market, qs. -#}
+{% set item_url = item_url if item_url is defined else item_icon.lookup() %}
+{% from "_pic.html" import item_pic %}
+{% from "_holding_watch.html" import keep_checkbox %}
+{% from "_macros.html" import copy, help, offer_cells, why_panel %}
+<details class="panel" id="overnight" data-section="overnight"{% if preload_overnight %} data-preload="/flip/preload/overnight{{ qs }}"{% endif %} hx-get="/flip/section/overnight{{ qs }}" hx-trigger="cockpit-refresh" hx-swap="morph:outerHTML" hx-ext="morph"{{ ' open' if open_overnight }}{{ ' data-lazy' if night is not defined }}>
+  <summary class="ph"><h2>Overnight</h2>{{ updating_marker('overnight') }}
+    {%- if night is not defined %}<p class="sum">Low bids to leave while you are away</p>
+    {%- elif night.rows %}
+    {%- set score = night_rows|selectattr('score')|map(attribute='score')|sum %}
+    <p class="sum"><b>{{ night_rows|length }} bid{{ '' if night_rows|length == 1 else 's' }}</b> · <span title="{{ night_rows|sum(attribute='cost')|gp }} gp">{{ night_rows|sum(attribute='cost')|gpk }}</span> · <b class="pos" title="{{ night_rows|sum(attribute='profit_if_filled')|gp }} gp">{{ night_rows|sum(attribute='profit_if_filled')|signed }}</b> if all fill{% if score %} · <b title="Sum of trailing simulated gp per night">{{ score|signed }}</b>/night trailing{% endif %} · sell {{ night.schedule.sell_start_at|clock }}–{{ night.schedule.sell_end_at|clock }}</p>
+    {%- elif night.meta.get('stale') %}<p class="sum">Paused while prices are stale</p>
+    {%- elif night.bank_unknown %}<p class="sum">Open your bank so GE Bridge can count bank coins</p>
+    {%- else %}<p class="sum">No bid passes tonight</p>{% endif %}
+    <span class="tail">same cash as Buy now</span><svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg>
+  </summary>
+  {%- if night is not defined %}
+  <p class="empty" data-placeholder>Loading…</p>
+  {%- else %}
+  <div class="panel-tools">{% call help('Overnight') %}<p>Bids rest {{ (night_params.overnight_depth * 100)|round|int }}% under this evening's typical instant-sell price in equal slots, ranked by how the same rule did on that item over its recent nights: score is the trailing simulated gp per night without its best night, and filled is the share of nights the bid filled. A backtest, not a forecast.</p><p>Cancel what has not filled when you return and sell in your play window. This uses the same cash as Buy now: choose one.</p><p><b>At a dip:</b> the last hour's instant-sell price is 3% or more under its 24-hour median, and the item came back to the sell price within a day after at least 80% of its dips in the last 14 days (3 or more). Bid at the low; sell at the 24-hour median instant-buy until the end of the session after next, then at the going price. Replayed over Oct–Nov at pessimistic fills, a dip slot made about +25K and 9 in 10 filled ones made money; the same items on other evenings lost money. The bids made about +42K a slot, so dips are for slots the bids leave empty.</p><p><b>What you hold:</b> list now at the going price and move it with the market next session, unless the instant-buy price is 3% or more under its 24-hour median: then list at that median and leave it until the end of the session after next. Never under your break-even before then. In the replay holding the dipped ones beat selling now by about 3 points, 3 times in 4, with a worse worst case, and listing at break-even beat the going price when the market was under cost; holding anything else did worse than selling now.</p><p>No hour of the day is worth waiting for: across items the evening is 0.1–0.3% under midday, and the best hours found per item in October kept a third of their edge in November.</p>{% endcall %}</div>
+  {%- if night_rows %}
+  <table class="grid plan night">
+    <colgroup><col><col class="w-buy"><col class="w-sell"><col class="w-qty"><col class="w-profit"><col class="w-cost"><col class="w-roi"><col class="w-time"><col class="w-vol"><col class="w-limit"><col class="w-more"></colgroup>
+    <thead><tr><th>Item</th><th class="n">Buy</th><th class="n">Sell</th><th class="n">Qty</th><th class="n">Profit if filled</th><th class="n">Cost</th><th class="n">Score</th><th class="n">Filled</th><th class="n col-vol">Vol/h</th><th class="n">Limit left</th><th><span class="sr">Details</span></th></tr></thead>
+    {%- for o in night_rows %}
+    {%- set href = flip_item_href(o.item_id, query, 'overnight', overnight=true) %}
+    <tbody id="night-{{ o.item_id }}"><tr class="row">{{ offer_cells(o, href, lookup=item_url, night=true) }}
+      <td class="c-more"><button type="button" class="more-btn" aria-expanded="false" aria-controls="night-why-{{ o.item_id }}" data-why="night-why-{{ o.item_id }}"><span class="lbl">Why</span><svg class="i" aria-hidden="true"><use href="#i-chev"/></svg><span class="sr">Reasoning for {{ o.name }}</span></button></td>
+    </tr>
+    <tr class="detail" id="night-why-{{ o.item_id }}" hidden><td colspan="11">{{ why_panel(o, href, night=true) }}</td></tr></tbody>
+    {%- endfor %}
+  </table>
+  {%- elif night.meta.get('failures') %}
+  <p class="empty">Nothing passed:{% for r, n in night.meta.failures.items()|sort(attribute='1', reverse=true) %}{% if loop.index <= 4 %} {{ n|gp }} {{ r }}{{ ';' if loop.index < 4 and not loop.last else '.' }}{% endif %}{% endfor %}</p>
+  {%- endif %}
+  {%- if night.dips %}
+  <details class="sub-panel" id="night-dips"{{ ' open' if night.spare }}>
+    <summary><h3>At a dip</h3><span class="sum">{% if night.spare %}<b>{{ night.spare }} spare slot{{ '' if night.spare == 1 else 's' }}</b>: bid at the low{% else %}Only for a spare slot: the bids made more per slot{% endif %} · {{ night.dips_total }} item{{ '' if night.dips_total == 1 else 's' }} · sell by {{ night.until|day_clock }}</span><svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
+    <table class="grid plan night dips">
+      <colgroup><col><col class="w-buy"><col class="w-sell"><col class="w-qty"><col class="w-profit"><col class="w-cost"><col class="w-roi"><col class="w-time"><col class="w-limit"></colgroup>
+      <thead><tr><th>Item</th><th class="n">Buy</th><th class="n">Sell</th><th class="n">Qty</th><th class="n">Profit at sell</th><th class="n">Cost</th><th class="n">Dip</th><th>Came back</th><th class="n">Limit left</th></tr></thead>
+      {%- for d in night.dips %}
+      <tbody id="dip-{{ d.item_id }}"><tr class="row">
+        <td class="c-item">{{ item_pic(d.item_id, item_url) }}<a class="name" href="{{ flip_item_href(d.item_id, query, 'overnight', overnight=true) }}">{{ d.name }}</a>{% if d.far_under_week %} <span class="tag risk" title="The last instant-sell price is {{ (d.under_week * 100)|round|int }}% under its median from a week to a day ago: such dips earned less, so it is listed last">{{ (d.under_week * 100)|round|int }}% under last week</span>{% endif %}</td>
+        <td class="c-buy n">{{ copy(d.bid, 'Buy', d.name) }}</td>
+        <td class="c-sell n">{{ copy(d.ask, 'Sell', d.name) }}</td>
+        <td class="c-qty n">{{ copy(d.qty, 'Qty', d.name) }}</td>
+        <td class="c-profit n" data-label="Profit at sell"><span class="{{ 'pos' if d.profit_if_filled > 0 else 'neg' }}" title="{{ d.profit_if_filled|gp }} gp after tax if all fill and sell">{{ d.profit_if_filled|signed }}</span></td>
+        <td class="c-cost n" data-label="Cost"><span title="{{ d.cost|gp }} gp">{{ d.cost|gpk }}</span></td>
+        <td class="c-roi n" data-label="Dip">{{ '%.1f'|format(d.depth * 100) }}%<span class="sub">vs 24 h</span></td>
+        <td class="c-time" data-label="Came back">{{ d.recovered }} of {{ d.record }}<span class="sub">dips, within a day</span></td>
+        <td class="c-limit n" data-label="Limit left">{% if d.limit_remaining is not none %}{{ d.limit_remaining|gp }}<span class="muted"> / {{ d.buy_limit|gp }}</span>{% else %}<span class="muted">unknown</span>{% endif %}</td>
+      </tr></tbody>
+      {%- endfor %}
+    </table>
+  </details>
+  {%- endif %}
+  {%- endif %}
+  {%- if night is defined and night.holds %}
+  {%- set n_hold = night.holds|selectattr('verdict', 'in', ('hold', 'break_even'))|list|length %}
+  <details class="sub-panel" id="night-holds" open>
+    <summary><h3>What you hold</h3><span class="sum">{% if n_hold %}<b>Hold {{ n_hold }}</b> at the usual price or break-even until {{ night.until|day_clock }} · {% endif %}list {{ 'the rest' if n_hold else 'all' }} now at the going price and move it with the market</span><svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
+    <table class="grid plan night hold">
+      <colgroup><col><col class="w-sell"><col class="w-qty"><col class="w-profit"><col class="w-hold"></colgroup>
+      <thead><tr><th>Item</th><th class="n">List at</th><th class="n">Qty</th><th class="n">vs cost</th><th>Why</th></tr></thead>
+      {%- for h in night.holds %}
+      <tbody id="hold-{{ h.item_id }}"><tr class="row">
+        <td class="c-item">{{ item_pic(h.item_id, item_url) }}<a class="name" href="{{ flip_item_href(h.item_id, query, 'overnight', overnight=true) }}">{{ h.name }}</a> <span class="tag{{ ' good' if h.verdict == 'sell' }}">{{ {'hold': 'Hold', 'sell': 'Sell now', 'break_even': 'Break-even'}.get(h.verdict, 'No call') }}</span> {{ keep_checkbox(h) }}</td>
+        {%- if h.verdict %}
+        <td class="c-sell n">{{ copy(h.ask, 'List at', h.name) }}</td>
+        <td class="c-qty n">{{ copy(h.qty, 'Qty', h.name) }}</td>
+        <td class="c-profit n" data-label="vs cost">{% if h.vs_cost is not none %}<span class="{{ 'pos' if h.vs_cost > 0 else 'neg' if h.vs_cost < 0 }}" title="{{ h.vs_cost|gp }} gp after tax against an average cost of {{ h.avg_cost|gp }}">{{ h.vs_cost|signed }}</span>{% else %}<span class="muted">cost unknown</span>{% endif %}</td>
+        <td class="c-time" data-label="Why">{% if h.verdict == 'hold' %}{{ '%.1f'|format(-h.depth * 100) }}% under its 24 h median<span class="sub">leave until {{ night.until|day_clock }}</span>{% elif h.verdict == 'break_even' %}Market under your cost<span class="sub">leave until {{ night.until|day_clock }}, then the going price</span>{% else %}No dip<span class="sub">next session move it with the market</span>{% endif %}</td>
+        {%- else %}
+        <td class="c-time muted" colspan="4">Too few trades in the last day to call</td>
+        {%- endif %}
+      </tr></tbody>
+      {%- endfor %}
+    </table>
+  </details>
+  {%- endif %}
+</details>

@@ -1,0 +1,45 @@
+[project]
+name = "ge-advisor"
+version = "0.1.0"
+description = "Personal OSRS Grand Exchange flipping advisor (advisory only)"
+authors = [
+    { name = "pilves" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.163.1",
+    "httpx>=0.28.1",
+    "jinja2>=3.1.6",
+    "python-multipart>=0.0.34",
+    "uvicorn>=0.54.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.5",
+]
+# The offline model study in ml/ (DECISIONS 140). Never installed in the image (uv sync --no-dev).
+ml = [
+    "numpy>=2.3",
+    "pandas>=2.3",
+    "pyarrow>=21.0",
+    "scikit-learn>=1.7",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["recon"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]  # ml/ is a top-level folder, not part of the package
+addopts = "-q"

@@ -1,0 +1,64 @@
+{
+  "alpha": 10.0,
+  "coef": [
+    -2495.8954743553727,
+    681.947718862524,
+    2994.9754434398073,
+    205.85782004232541,
+    5281.129053041394,
+    -7090.310510799293
+  ],
+  "features": [
+    "rank",
+    "ln_bid",
+    "ln_notional",
+    "f8",
+    "f5",
+    "f7"
+  ],
+  "intercept": 5859.4459536519635,
+  "labels_sha256": "e869125b4b421f58279cdb1c40cf6d234c06b5001d142392222ce8f43db171d8",
+  "mean": [
+    93.40963231486276,
+    7.352400493295031,
+    14.721658794711345,
+    0.044237642390180076,
+    0.18088462058469137,
+    0.6886464013772866
+  ],
+  "scale": [
+    53.01511358744085,
+    1.8919847098133356,
+    1.612994998273143,
+    0.08888978062885904,
+    0.15325350941311594,
+    0.4573111247401664
+  ],
+  "schema": "potion-patience-ridge-v1",
+  "slot_gp_per_hour": 1527.8543390033487,
+  "threshold_gp": 0.0,
+  "training": {
+    "embargo_seconds": 28800,
+    "embargoed_rows": 0,
+    "info_cutoff": 1795219200,
+    "issue_start": 1794355200,
+    "issue_stop": 1795132800,
+    "known_too_late_rows": 0,
+    "last_label_known_at": 1795158030,
+    "native_rank_one": {
+      "filled": 215,
+      "marked_gp": 574104,
+      "negative_marked": 70,
+      "occupied_hours": 375.7583333333333,
+      "offered": 430,
+      "used": 382
+    },
+    "offered_potions": 2227,
+    "offered_rows": 2653,
+    "potion_clocks": 381,
+    "potion_filled": 1264,
+    "potion_items": 51,
+    "potion_rows": 1931,
+    "unsupported_before_cutoff_rows": 344
+  }
+}

@@ -1,0 +1,15 @@
+[Unit]
+Description=Stream GE Bridge's event log and state from the game PC as they change
+# Bench sleeps at night: the script keeps retrying (2 s to 60 s apart) and the minute timer,
+# ge-advisor-fu.timer, carries the game state whenever this stream is down.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+Environment=FU_SSH_TARGET=you@game-pc
+ExecStart=/usr/bin/python3 %h/.local/share/ge-advisor/fu_bridge.py --follow
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

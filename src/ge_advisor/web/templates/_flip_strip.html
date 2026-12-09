@@ -1,0 +1,77 @@
+{#- Status strip: cash or planning budget, GE slots, when prices and the game last synced, today's
+    tracked profit. Context: budget, ge, market, flips, ctx, now, qs, query, slots_total,
+    morning_due, sync (freshness.strip_view). -#}
+{% from "_macros.html" import help %}
+{%- set src = budget.source %}
+<section class="strip" id="strip" data-section="strip"{% if buy_snapshot_pending %} data-buy-snapshot-pending="1"{% endif %} data-now="{{ now }}" data-game-at="{{ ge.saved_at if ge else 0 }}" data-market-at="{{ market.newest_ts or 0 }}" data-linked="{{ 1 if ge else 0 }}" data-current="{{ 1 if ge and ge.fresh and ge.logged_in else 0 }}" data-market-stale="{{ 1 if market.stale else 0 }}" data-budget-source="{{ src }}" data-budget="{{ budget.amount }}" data-slots="{{ budget.slots }}" hx-get="/flip/section/strip{{ qs }}" hx-trigger="cockpit-refresh" hx-swap="morph:outerHTML" hx-ext="morph" aria-label="Account and data status">{{ updating_marker('strip') }}
+  {#- A stale feed changes what the page plans: say so first, across the strip. -#}
+  {%- if sync.alerts %}
+  <div class="fact wide alert" role="status">
+    {%- for a in sync.alerts %}<p><b>{{ a.text }} <span data-since="{{ a.since }}">{{ (now - a.since)|ago }}</span> old:</b> {{ a.then }}</p>{% endfor -%}
+    {%- if sync.game.state == 'stale' %}<a href="/connect">Check the connection on your RuneLite computer</a>{% endif %}
+  </div>
+  {%- endif %}
+  {%- if src in ('last_seen', 'manual') %}
+  {%- set plan_query = query | dictsort | selectattr(0, 'in', ('mode', 'started', 'sell_hour')) | list %}
+  <form class="fact wide budget" action="/flip" method="get" data-source="{{ src }}">
+    <span class="mode-chip">{{ 'Planning' if src == 'last_seen' else 'What-if' }}</span>
+    <label><span class="k">Budget (gp)</span> <input name="budget" class="num" value="{{ budget.amount|gp }}" inputmode="numeric" autocomplete="off"></label>
+    <label><span class="k">Free slots</span> <input name="slots" class="slots" value="{{ budget.slots }}" inputmode="numeric" autocomplete="off"></label>
+    {% for key, value in plan_query %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+    <button type="submit">Apply plan</button>
+    {% if src == 'manual' %}<a class="small" href="/flip{% if plan_query %}?{{ plan_query|urlencode }}{% endif %}">Use account values</a>{% endif %}
+  </form>
+  {%- elif src == 'live' %}
+  <div class="fact{{ ' warn' if not ge.cash_known }}"><span class="k">Carried cash</span>{% if ge.cash_known %}{% set carried = ge.inventory_cash %}<span class="v" title="{{ carried|gp }} gp in your inventory">{{ carried|gpk }}</span>{% else %}<span class="v">unavailable</span>{% endif %}</div>
+  {%- else %}
+  <div class="fact warn"><span class="k">Example budget</span><span class="v" title="{{ budget.amount|gp }} gp">{{ budget.amount|gpk }}</span></div>
+  {%- endif %}
+  {%- if ge %}
+  {%- set seen = ge.slots|selectattr('slot', 'lt', slots_total)|list %}
+  <div class="fact nowrap" data-free="{{ seen|selectattr('state', 'equalto', 'EMPTY')|list|length }}"><span class="pips" aria-hidden="true">
+    {%- for s in seen|sort(attribute='slot') %}
+    {%- set filled = (100 * s.filled / s.qty)|round|int if s.qty else 0 %}
+    <span class="pip{% if s.state == 'EMPTY' %}{% elif not ge.fresh %} stale{% elif s.state in ('BOUGHT', 'SOLD', 'CANCELLED_BUY', 'CANCELLED_SELL') %} done{% else %} run{% endif %}" style="--f:{{ filled }}%" title="Slot {{ s.slot + 1 }}: {% if s.state == 'EMPTY' %}free{% else %}{{ s.state|lower|replace('_', ' ') }}, {{ s.filled|gp }} / {{ s.qty|gp }}{% endif %}"></span>
+    {%- endfor %}</span>
+    {#- The same count logged in or last seen: the Game fact beside it says which. -#}
+    <span class="v">{{ seen|selectattr('state', 'equalto', 'EMPTY')|list|length }} free</span><span class="k">of {{ slots_total }} slots{% if budget.reserved_slots and ge.fresh %} · {{ budget.reserved_slots }} kept for selling{% endif %}</span>
+  </div>
+  {%- endif %}
+  {#- When each feed last synced, as ages the page counts up; data-late-at / data-stale-at turn the
+      fact amber or red on time (flip.html). Tap for Data health's pipeline. -#}
+  {%- set sp, sg = sync.prices, sync.game %}
+  <a class="fact sync" href="/quality#pipeline" data-state="{{ sp.state }}"{% if sp.late_at %} data-late-at="{{ sp.late_at }}"{% endif %}{% if sp.stale_at %} data-stale-at="{{ sp.stale_at }}"{% endif %} title="{% if sp.synced.latest %}Latest trades polled {{ sp.synced.latest|clocks }}{% endif %}{% if market.newest_ts is not none %} · 5-minute prices from {{ market.newest_ts|clock }}{% endif %}"><span class="k">{{ sp.label }}</span>{% if sp.since is none %}<span class="v">none yet</span>{% else %}<span class="v" data-since="{{ sp.since }}">{{ (now - sp.since)|ago }}</span>{% endif %}</a>
+  {%- if sg.saved_at is none %}
+  <div class="fact"><span class="dot off" aria-hidden="true"></span><span class="k">Game</span><span class="v"><a href="/connect">not linked</a></span></div>
+  {%- else %}
+  <a class="fact sync" href="/quality#pipeline" data-state="{{ sg.state }}" data-late-at="{{ sg.late_at }}"{% if sg.stale_at %} data-stale-at="{{ sg.stale_at }}"{% endif %} title="Game PC last heard from {{ sg.last_contact|clocks }} · game state from {{ sg.saved_at|clocks }}">
+    {%- if sg.logged_in %}<span class="dot{{ '' if sg.state != 'stale' else ' off' }}" aria-hidden="true"></span><span class="k">Game</span><span class="v" data-since="{{ sg.saved_at }}">{{ (now - sg.saved_at)|ago }}</span>
+    {%- else %}<span class="dot off" aria-hidden="true"></span><span class="v">Logged out</span><span class="k"><span data-since="{{ sg.saved_at }}">{{ (now - sg.saved_at)|ago }}</span> ago</span>{% if sg.state in ('late', 'stale') %}<span class="k lag">no sync <span data-since="{{ sg.last_contact }}">{{ (now - sg.last_contact)|ago }}</span></span>{% endif %}
+    {%- endif %}</a>
+  {%- endif %}
+  {% set today_gp = net_today if net_today is defined else flips.today.profit_gp %}
+  <div class="fact"><span class="k">{{ 'Today after membership' if net_today is defined else 'Today’s profit' }}</span><a class="v {{ 'pos' if today_gp is not none and today_gp > 0 else 'neg' if today_gp is not none and today_gp < 0 }}" href="/pnl" title="{{ flips.today.profit_gp|gp }} gp tracked flip profit after tax{% if net_today is defined %}, before membership{% endif %}">{{ today_gp|signed if today_gp else '0' if today_gp == 0 else 'Unknown' }}</a><span class="k">{{ flips.today.round_trips }} flip{{ '' if flips.today.round_trips == 1 else 's' }}</span></div>
+  {#- idle (Cockpit.idle, engine/idle_slots.py): GE slots sitting empty while coins cover a Buy now pick. -#}
+  {%- if idle %}
+  <a class="fact wide idle" id="idle-slots" href="#buy" title="Empty while logged in, with coins that cover a Buy now pick. Your pauses are usually 2 minutes.">{{ idle.slots }} slot{{ '' if idle.slots == 1 else 's' }} empty {{ idle.empty_s|span }} · <span class="v">{{ idle.cash|gpk }}</span> on hand → Buy now</a>
+  {%- endif %}
+  {% if renewal_due %}<a class="fact wide idle" href="/pnl#membership">Membership renewal due · {% if renewal_due.missing %}Buy {{ renewal_due.missing }} more bond{{ '' if renewal_due.missing == 1 else 's' }}{% else %}{{ renewal_due.plan.bonds }} bond{{ '' if renewal_due.plan.bonds == 1 else 's' }} ready{% endif %}</a>{% endif %}
+  <button type="button" class="btn refresh" data-refresh-all><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg>Refresh</button>
+  {%- if not query.get('mode') %}
+  {%- if morning_due %}
+  <a class="btn done-btn morning-btn" href="/flip?{{ (query | dictsort | list + [('mode', 'morning')]) | urlencode }}">Review overnight offers</a>
+  {%- endif %}
+  <a class="btn done-btn" href="/flip?{{ (query | dictsort | list + [('mode', 'night')]) | urlencode }}">Plan overnight offers</a>
+  {%- endif %}
+  {% call help('the account figures') %}
+    <dl class="numbers">
+      <dt>Bankroll</dt><dd>{{ ctx.bankroll|gp }} gp</dd>
+      <dt>Plan budget</dt><dd>{{ budget.amount|gp }} gp</dd>
+      <dt>Slots to plan</dt><dd>{{ budget.slots }}{% if budget.reserved_slots %} ({{ budget.reserved_slots }} kept for selling){% endif %}</dd>
+      <dt>Budget from</dt><dd>{{ {'live': 'GE Bridge, carried coins', 'last_seen': 'last GE Bridge snapshot', 'manual': 'what-if', 'example': 'example amount'}[src] }}</dd>
+      {% if ge %}<dt>GE Bridge snapshot</dt><dd>{{ (now - ge.saved_at)|span }} old</dd>{% if ge.bank_seen %}<dt>Bank seen</dt><dd>{{ (now - ge.bank_seen)|span }} ago</dd>{% endif %}{% endif %}
+      {% if market.newest_ts is not none %}<dt>Newest prices</dt><dd>{{ market.newest_ts|ts }}</dd>{% endif %}
+    </dl>
+    {% if src == 'last_seen' %}<p>Logged out: the plan is your account as last seen. Offers keep trading, so it uses the coins you carried and the slots shown empty, and leaves out items in a slot or carried.</p>{% endif %}
+  {% endcall %}
+</section>

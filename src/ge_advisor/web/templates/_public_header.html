@@ -1,0 +1,12 @@
+{#- The bar for visitors who are not signed in: the brand, and one way forward. -#}
+<header class="topbar pub-bar">
+  <a class="brand" href="/"><img class="brand-mark" src="/static/icon-32.png" width="30" height="30" alt="">GE Advisor</a>
+  <div class="pub-links">
+    {%- if public_page == 'welcome' %}
+    <a class="wide-only" href="/access?pair">Pair this device</a>
+    <a class="btn go" href="/access">Get started</a>
+    {%- else %}
+    <a href="/">What is GE Advisor?</a>
+    {%- endif %}
+  </div>
+</header>

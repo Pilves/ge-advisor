@@ -1,0 +1,10 @@
+[Unit]
+Description=Checkpoint the shared GE market at minute 50 UTC
+
+[Timer]
+OnCalendar=*-*-* *:50:00 UTC
+AccuracySec=1s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

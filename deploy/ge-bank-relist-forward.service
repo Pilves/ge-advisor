@@ -1,0 +1,14 @@
+[Unit]
+Description=Grade three offline bank-and-relist controls from completed R65 market backups
+ConditionPathExists=!%h/.local/share/ge-advisor/ml/bank-relist-forward-20261209/finished
+
+[Service]
+Type=oneshot
+UMask=0077
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+RestrictAddressFamilies=AF_UNIX
+WorkingDirectory=%h/.local/share/ge-advisor/ml/bank-relist-forward-20261209/runtime
+ExecStart=%h/Master/Projects/osrs-flipper/.venv/bin/python -IB %h/.local/share/ge-advisor/ml/bank-relist-forward-20261209/runner.py
+TimeoutStartSec=90min

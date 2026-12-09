@@ -1,0 +1,9 @@
+[Unit]
+Description=Seal GE sell-price comparison watches before each half hour
+
+[Timer]
+OnCalendar=*-*-* *:28,58:20 UTC
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

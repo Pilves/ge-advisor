@@ -1,0 +1,12 @@
+[Unit]
+Description=Record GE sell-price forecasts for the two-week paper trial
+ConditionPathExists=!%h/.local/share/ge-advisor/ml/selloff-trial/finished
+
+[Service]
+Type=oneshot
+UMask=0077
+Nice=10
+Environment=OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+WorkingDirectory=%h/.local/share/ge-advisor/ml/selloff-trial/src
+ExecStart=%h/.local/share/ge-advisor/ml/selloff-trial/src/.venv/bin/python -m ml.selloff_trial capture %h/.local/share/ge-advisor/ml/selloff-trial
+TimeoutStartSec=4min

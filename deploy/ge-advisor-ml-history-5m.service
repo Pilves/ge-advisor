@@ -1,0 +1,22 @@
+[Unit]
+Description=Fill the registered post-epoch official Wiki five-minute history
+After=network-online.target
+OnSuccess=ge-advisor-ml-history-5m-audit.service
+
+[Service]
+Type=exec
+UMask=0077
+EnvironmentFile=-%h/.config/ge-advisor/release.env
+Environment=PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+Environment=PYTHONPATH=%h/.local/share/ge-advisor/ml/wiki-5m-post-epoch-20261120/runtime/src
+Nice=15
+CPUAffinity=9
+IOSchedulingClass=idle
+WorkingDirectory=%h/.local/share/ge-advisor/ml/wiki-5m-post-epoch-20261120/runtime
+ExecStart=%h/.local/share/ge-advisor/ml/wiki-5m-post-epoch-20261120/runtime/.venv/bin/python -B -m ml.wiki_5m_backfill
+Restart=on-failure
+RestartSec=10min
+TimeoutStopSec=35
+
+[Install]
+WantedBy=default.target

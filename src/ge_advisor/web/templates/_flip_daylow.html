@@ -1,0 +1,38 @@
+{#- At day low: items whose instant-sell price sits in a dip they have kept coming back from (R8),
+    sized to Buy now's cash share or the buy limit left. Hidden when none qualify. Context: daylow
+    (cockpit.Cockpit.daylow), qs. -#}
+{% set item_url = item_url if item_url is defined else item_icon.lookup() %}
+{% from "_pic.html" import item_pic %}
+{% from "_macros.html" import copy, help %}
+<section class="panel" id="daylow" data-section="daylow"{% if daylow_funding_pending %} data-buy-funding-pending="1"{% endif %}{% if budget.source == 'live' and daylow.rows %} data-required-gp="{{ dip_required_gp }}" data-required-slots="1" data-game-at="{{ ge.saved_at }}"{% endif %} hx-get="/flip/section/daylow{{ qs }}" hx-trigger="cockpit-refresh" hx-swap="morph:outerHTML" hx-ext="morph" aria-labelledby="daylow-h"{{ ' hidden' if not daylow.rows }}>
+  {#- Folded by default: dip buys for slots you would otherwise leave idle. -#}
+  <details class="fold" id="daylow-fold">
+  <summary class="ph"><h2 id="daylow-h">At day low</h2>{{ updating_marker('daylow') }}
+    <span class="funding-note" role="status"{{ ' hidden' if not daylow_funding_pending }}>Checking available coins and slots.</span>
+    {%- if daylow.rows %}<p class="sum"><b>{{ daylow.total }}</b> item{{ '' if daylow.total == 1 else 's' }} in a dip they usually come back from within a day · sell by {{ daylow.until|day_clock }}</p>{% endif %}
+    <svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg>
+  </summary>
+  <div class="panel-tools">{% call help('At day low') %}<p>Shown only when the last hour's instant-sell price is 3% or more under its 24-hour median and the item came back to the sell price within a day after at least 80% of its dips in the last 14 days (3 or more). Bid at the low and bulk up to the buy limit or one slot's share of cash; list at the sell price as units come in and give it until {{ daylow.until|day_clock }}, then sell at the going price. A row also needs the position to earn at least 0.1% of your bankroll at the sell price, and a fifth of the last day's instant-buys at that price to cover 80% of it; the best records come first.{% if daylow.rows|selectattr('far_under_week')|list %} A dip 35% or more under last week's level is tagged and listed after the rest: those earned about 5K less a position in Nov.{% endif %}</p><p><b>Day range:</b> the last 24 hours' lowest instant-sell and highest instant-buy hourly averages; "at the high" is what listing 1 gp under that high keeps after tax, against the buy price and for the row's quantity. A fact about the day, not a sell target.</p><p>Replayed at every hour of Oct–Nov with a 40M bankroll, the five rows shown made about +33K a position at pessimistic fills and +21K when only prices that reached the bid count, 9 in 10 at a profit; the same items at other hours made +9K and +5K. A plain "lowest in 24 hours" highlight, and ranking by the biggest expected profit, did not hold up, so neither is used.</p><p>Each dip ties up a slot for up to a day. While you are playing, Buy now turns a slot over faster, so these suit slots you would otherwise leave idle.</p><p>Each row shown is worth at least {{ daylow.floor|gpk }} at the sell price.</p>{% endcall %}</div>
+  <fieldset class="ticket-list" id="daylow-tickets" aria-labelledby="daylow-h"{{ ' disabled' if daylow_funding_pending }}>
+  {%- if daylow.rows %}
+  <table class="grid plan dips">
+    <colgroup><col><col class="w-buy"><col class="w-qty"><col class="w-sell"><col class="w-profit"><col class="w-cost"><col class="w-roi"><col class="w-range"><col class="w-time"></colgroup>
+    <thead><tr><th>Item</th><th class="n">Buy</th><th class="n">Bulk up to</th><th class="n">Sell</th><th class="n">Profit at sell</th><th class="n">Cost</th><th class="n">Dip</th><th class="n">Day range</th><th>Came back</th></tr></thead>
+    {%- for d in daylow.rows %}
+    <tbody id="daylow-{{ d.item_id }}"><tr class="row">
+      <td class="c-item">{{ item_pic(d.item_id, item_url) }}<a class="name" href="{{ flip_item_href(d.item_id, query, 'daylow-' ~ d.item_id) }}">{{ d.name }}</a>{% if d.far_under_week %} <span class="tag risk" title="The last instant-sell price is {{ (d.under_week * 100)|round|int }}% under its median from a week to a day ago: such dips earned less, so it is listed last">{{ (d.under_week * 100)|round|int }}% under last week</span>{% endif %}</td>
+      <td class="c-buy n">{{ copy(d.bid, 'Buy', d.name) }}</td>
+      <td class="c-qty n">{{ copy(d.qty, 'Qty', d.name) }}<span class="qty-sub">{{ d.bound }}</span></td>
+      <td class="c-sell n">{{ copy(d.ask, 'Sell', d.name) }}</td>
+      <td class="c-profit n" data-label="Profit at sell"><span class="{{ 'pos' if d.profit_if_filled > 0 else 'neg' }}" title="{{ d.profit_if_filled|gp }} gp after tax if all fill and sell">{{ d.profit_if_filled|signed }}</span></td>
+      <td class="c-cost n" data-label="Cost"><span title="{{ d.cost|gp }} gp">{{ d.cost|gpk }}</span></td>
+      <td class="c-roi n" data-label="Dip">{{ '%.1f'|format(d.depth * 100) }}%<span class="sub">vs 24 h</span></td>
+      <td class="c-range n" data-label="Day range">{% if d.day_high is not none %}<span title="Last 24 h: lowest instant-sell {{ d.day_low|gp }}, highest instant-buy {{ d.day_high|gp }}. Listing at {{ (d.day_high - 1)|gp }} would keep {{ d.high_unit|gp }} each after tax, {{ d.high_gp|gp }} for {{ d.qty|gp }}.">{{ d.day_low|gp }}–{{ d.day_high|gp }}</span><span class="sub">at the high <span class="{{ 'pos' if d.high_unit > 0 else 'neg' }}">{{ '%+.1f'|format(100 * d.high_unit / d.bid) }}%</span> · {{ d.high_gp|signed }}</span>{% else %}–{% endif %}</td>
+      <td class="c-time" data-label="Came back">{{ d.recovered }} of {{ d.record }}<span class="sub">dips, within a day</span></td>
+    </tr></tbody>
+    {%- endfor %}
+  </table>
+  {%- endif %}
+  </fieldset>
+  </details>
+</section>

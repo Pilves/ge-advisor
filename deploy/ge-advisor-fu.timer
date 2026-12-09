@@ -1,0 +1,14 @@
+[Unit]
+Description=Check the saved Flipping Utilities snapshot every minute
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=1min
+# The default AccuracySec=1min let systemd push each run up to a minute late: runs came every
+# 104 s on average (measured 2026-11-19), enough for a 60 s plugin heartbeat to age past the
+# three-minute rule. 1 s keeps the minute.
+AccuracySec=1s
+Unit=ge-advisor-fu.service
+
+[Install]
+WantedBy=timers.target

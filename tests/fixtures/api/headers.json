@@ -1,0 +1,409 @@
+{
+  "1h.json.gz": {
+    "url": "https://prices.runescape.wiki/api/v2/osrs/1h",
+    "fetched": "2026-11-17T09:27:16.671Z",
+    "status": 200,
+    "request_seq": 3,
+    "headers": {
+      "Date": "Tue, 17 Nov 2026 09:27:16 GMT",
+      "Content-Type": "application/json; charset=utf-8",
+      "Transfer-Encoding": "chunked",
+      "Connection": "close",
+      "Server": "cloudflare",
+      "Server-Timing": [
+        "cfCacheStatus;desc=\"HIT\"",
+        "cfEdge;dur=105,cfOrigin;dur=0"
+      ],
+      "Vary": "Accept-Encoding",
+      "X-DNS-Prefetch-Control": "off",
+      "X-Frame-Options": "SAMEORIGIN",
+      "Strict-Transport-Security": "max-age=31536000; includeSubDomains; preload",
+      "X-Download-Options": "noopen",
+      "X-Content-Type-Options": "nosniff",
+      "X-XSS-Protection": "1; mode=block",
+      "Access-Control-Allow-Origin": "*",
+      "Expires": "Tue, 17 Nov 2026 10:00:10 GMT",
+      "ETag": "W/\"4263b-ONiTJ5BdxFKGIvwCOfgCH0TOlJ8\"",
+      "Content-Encoding": "gzip",
+      "cf-cache-status": "HIT",
+      "CF-RAY": "a5bdb2d949cea1aa-TLL",
+      "alt-svc": "h3=\":443\"; ma=86400"
+    }
+  },
+  "1h_ts_1609459200.json.gz": {
+    "url": "https://prices.runescape.wiki/api/v2/osrs/1h?timestamp=1609459200",
+    "fetched": "2026-11-17T09:31:48.147Z",
+    "status": 200,
+    "request_seq": 27,
+    "headers": {
+      "Date": "Tue, 17 Nov 2026 09:31:48 GMT",
+      "Content-Type": "application/json; charset=utf-8",
+      "Content-Length": "34",
+      "Connection": "close",
+      "Server": "cloudflare",
+      "Server-Timing": [
+        "cfCacheStatus;desc=\"MISS\"",
+        "cfEdge;dur=111,cfOrigin;dur=4"
+      ],
+      "X-DNS-Prefetch-Control": "off",
+      "X-Frame-Options": "SAMEORIGIN",
+      "Strict-Transport-Security": "max-age=31536000; includeSubDomains; preload",
+      "X-Download-Options": "noopen",
+      "X-Content-Type-Options": "nosniff",
+      "X-XSS-Protection": "1; mode=block",
+      "Access-Control-Allow-Origin": "*",
+      "Cache-Control": "no-cache",
+      "ETag": "W/\"22-Nf1i31jzH19opIq2RBhreBMUMVk\"",
+      "Accept-Ranges": "bytes",
+      "cf-cache-status": "MISS",
+      "Vary": "accept-encoding",
+      "CF-RAY": "a5bdb97a0aa86386-TLL",
+      "alt-svc": "h3=\":443\"; ma=86400"
+    }
+  },
+  "1h_ts_1790618400.json.gz": {
+    "url": "https://prices.runescape.wiki/api/v2/osrs/1h?timestamp=1790618400",
+    "fetched": "2026-11-17T09:32:45.565Z",
+    "status": 200,
+    "request_seq": 49,
+    "headers": {
+      "Date": "Tue, 17 Nov 2026 09:32:45 GMT",
+      "Content-Type": "application/json; charset=utf-8",
+      "Transfer-Encoding": "chunked",
+      "Connection": "close",
+      "Server": "cloudflare",
+      "Server-Timing": [
+        "cfCacheStatus;desc=\"REVALIDATED\"",
+        "cfEdge;dur=102,cfOrigin;dur=100"
+      ],
+      "Vary": "Accept-Encoding",
+      "X-DNS-Prefetch-Control": "off",
+      "X-Frame-Options": "SAMEORIGIN",
+      "Strict-Transport-Security": "max-age=31536000; includeSubDomains; preload",
+      "X-Download-Options": "noopen",
+      "X-Content-Type-Options": "nosniff",
+      "X-XSS-Protection": "1; mode=block",
+      "Access-Control-Allow-Origin": "*",
+      "cache-control": "public, max-age=3600",
+      "etag": "W/\"45096-8G46DJIjOQIxhtQzexL4B/ENX7Y\"",
+      "Content-Encoding": "gzip",
+      "cf-cache-status": "REVALIDATED",
+      "CF-RAY": "a5bdbae1094fa68a-ARN",
+      "alt-svc": "h3=\":443\"; ma=86400"
+    }
+  },
+  "1h_ts_1790964000.json.gz": {
+    "url": "https://prices.runescape.wiki/api/v2/osrs/1h?timestamp=1790964000",
+    "fetched": "2026-11-17T09:32:47.815Z",
+    "status": 200,
+    "request_seq": 50,
+    "headers": {
+      "Date": "Tue, 17 Nov 2026 09:32:49 GMT",
+      "Content-Type": "application/json; charset=utf-8",
+      "Transfer-Encoding": "chunked",
+      "Connection": "close",
+      "Server": "cloudflare",
+      "Server-Timing": [
+        "cfCacheStatus;desc=\"REVALIDATED\"",
+        "cfEdge;dur=105,cfOrigin;dur=1113"
+      ],
+      "Vary": "Accept-Encoding",
+      "X-DNS-Prefetch-Control": "off",
+      "X-Frame-Options": "SAMEORIGIN",
+      "Strict-Transport-Security": "max-age=31536000; includeSubDomains; preload",
+      "X-Download-Options": "noopen",
+      "X-Content-Type-Options": "nosniff",
+      "X-XSS-Protection": "1; mode=block",
+      "Access-Control-Allow-Origin": "*",
+      "cache-control": "public, max-age=3600",
+      "etag": "W/\"4b14a-LcOLWH26R1VQ2c6C3sPtEXPfvP4\"",
+      "Content-Encoding": "gzip",
+      "cf-cache-status": "REVALIDATED",
+      "CF-RAY": "a5bdbaef1b8f3c36-ARN",
+      "alt-svc": "h3=\":443\"; ma=86400"
+    }
+  },
+  "5m.json.gz": {
+    "url": "https://prices.runescape.wiki/api/v2/osrs/5m",
+    "fetched": "2026-11-17T09:27:14.637Z",
+    "status": 200,
+    "request_seq": 2,
+    "headers": {
+      "Date": "Tue, 17 Nov 2026 09:27:14 GMT",
+      "Content-Type": "application/json; charset=utf-8",
+      "Transfer-Encoding": "chunked",
+      "Connection": "close",
+      "Server": "cloudflare",
+      "Server-Timing": [
+        "cfCacheStatus;desc=\"HIT\"",
+        "cfEdge;dur=7,cfOrigin;dur=0"
+      ],
+      "Vary": "Accept-Encoding",
+      "X-DNS-Prefetch-Control": "off",
+      "X-Frame-Options": "SAMEORIGIN",
+      "Strict-Transport-Security": "max-age=31536000; includeSubDomains; preload",
+      "X-Download-Options": "noopen",
+      "X-Content-Type-Options": "nosniff",
+      "X-XSS-Protection": "1; mode=block",
+      "Access-Control-Allow-Origin": "*",
+      "Expires": "Tue, 17 Nov 2026 09:30:10 GMT",
+      "ETag": "W/\"2052d-OtSv6bPi7eayeWRj903RWf5I86U\"",
+      "Content-Encoding": "gzip",
+      "Age": "124",
+      "cf-cache-status": "HIT",
+      "CF-RAY": "a5bdb2cc9b589e92-TLL",
+      "alt-svc": "h3=\":443\"; ma=86400"
+    }
+  },
+  "5m_partial_1794908700.json.gz": {
+    "url": "https://prices.runescape.wiki/api/v2/osrs/5m",
+    "fetched": "2026-11-17T09:50:20.001Z",
+    "status": 200,
+    "request_seq": 71,
+    "headers": {
+      "Date": "Tue, 17 Nov 2026 09:50:20 GMT",
+      "Content-Type": "application/json; charset=utf-8",
+      "Transfer-Encoding": "chunked",
+      "Connection": "close",
+      "Server": "cloudflare",
+      "Server-Timing": [
+        "cfCacheStatus;desc=\"HIT\"",
+        "cfEdge;dur=105,cfOrigin;dur=0"
+      ],
+      "Vary": "Accept-Encoding",
+      "X-DNS-Prefetch-Control": "off",
+      "X-Frame-Options": "SAMEORIGIN",
+      "Strict-Transport-Security": "max-age=31536000; includeSubDomains; preload",
+      "X-Download-Options": "noopen",
+      "X-Content-Type-Options": "nosniff",
+      "X-XSS-Protection": "1; mode=block",
+      "Access-Control-Allow-Origin": "*",
+      "Expires": "Tue, 17 Nov 2026 09:55:10 GMT",
+      "ETag": "W/\"92e9-KnyD0yjEUA4py/aVWzX9ODH0udc\"",
+      "Content-Encoding": "gzip",
+      "cf-cache-status": "HIT",
+      "CF-RAY": "a5bdd49f185432d6-TLL",
+      "alt-svc": "h3=\":443\"; ma=86400"
+    }
+  },
+  "5m_ts_1794907200.json.gz": {
+    "url": "https://prices.runescape.wiki/api/v2/osrs/5m?timestamp=1794907200",
+    "fetched": "2026-11-17T09:29:37.005Z",
+    "status": 200,
+    "request_seq": 13,
+    "headers": {
+      "Date": "Tue, 17 Nov 2026 09:29:37 GMT",
+      "Content-Type": "application/json; charset=utf-8",
+      "Transfer-Encoding": "chunked",
+      "Connection": "close",
+      "Server": "cloudflare",
+      "Server-Timing": [
+        "cfCacheStatus;desc=\"HIT\"",
+        "cfEdge;dur=108,cfOrigin;dur=0"
+      ],
+      "Vary": "Accept-Encoding",
+      "X-DNS-Prefetch-Control": "off",
+      "X-Frame-Options": "SAMEORIGIN",
+      "Strict-Transport-Security": "max-age=31536000; includeSubDomains; preload",
+      "X-Download-Options": "noopen",
+      "X-Content-Type-Options": "nosniff",
+      "X-XSS-Protection": "1; mode=block",
+      "Access-Control-Allow-Origin": "*",
+      "Cache-Control": "public, max-age=3600",
+      "ETag": "W/\"2052d-OtSv6bPi7eayeWRj903RWf5I86U\"",
+      "Content-Encoding": "gzip",
+      "cf-cache-status": "HIT",
+      "CF-RAY": "a5bdb6467f2a5c27-TLL",
+      "alt-svc": "h3=\":443\"; ma=86400"
+    }
+  },
+  "latest.json.gz": {
+    "url": "https://prices.runescape.wiki/api/v2/osrs/latest",
+    "fetched": "2026-11-17T09:27:12.598Z",
+    "status": 200,
+    "request_seq": 1,
+    "headers": {
+      "Date": "Tue, 17 Nov 2026 09:27:12 GMT",
+      "Content-Type": "application/json; charset=utf-8",
+      "Transfer-Encoding": "chunked",
+      "Connection": "close",
+      "Server": "cloudflare",
+      "Server-Timing": [
+        "cfCacheStatus;desc=\"HIT\"",
+        "cfEdge;dur=5,cfOrigin;dur=0"
+      ],
+      "Vary": "Accept-Encoding",
+      "X-DNS-Prefetch-Control": "off",
+      "X-Frame-Options": "SAMEORIGIN",
+      "Strict-Transport-Security": "max-age=31536000; includeSubDomains; preload",
+      "X-Download-Options": "noopen",
+      "X-Content-Type-Options": "nosniff",
+      "X-XSS-Protection": "1; mode=block",
+      "Access-Control-Allow-Origin": "*",
+      "Cache-Control": "public, must-revalidate, max-age=60",
+      "ETag": "W/\"54058-Fw4Q/7IG91CJFXaX5Q6sak4JArM\"",
+      "Content-Encoding": "gzip",
+      "Age": "23",
+      "cf-cache-status": "HIT",
+      "CF-RAY": "a5bdb2bfeeb97123-TLL",
+      "alt-svc": "h3=\":443\"; ma=86400"
+    }
+  },
+  "mapping.json.gz": {
+    "url": "https://prices.runescape.wiki/api/v2/osrs/mapping",
+    "fetched": "2026-11-17T09:27:18.796Z",
+    "status": 200,
+    "request_seq": 4,
+    "headers": {
+      "Date": "Tue, 17 Nov 2026 09:27:18 GMT",
+      "Content-Type": "application/json; charset=utf-8",
+      "Transfer-Encoding": "chunked",
+      "Connection": "close",
+      "Server": "cloudflare",
+      "Server-Timing": [
+        "cfCacheStatus;desc=\"HIT\"",
+        "cfEdge;dur=8,cfOrigin;dur=0"
+      ],
+      "Vary": "Accept-Encoding",
+      "X-DNS-Prefetch-Control": "off",
+      "X-Frame-Options": "SAMEORIGIN",
+      "Strict-Transport-Security": "max-age=31536000; includeSubDomains; preload",
+      "X-Download-Options": "noopen",
+      "X-Content-Type-Options": "nosniff",
+      "X-XSS-Protection": "1; mode=block",
+      "Access-Control-Allow-Origin": "*",
+      "cache-control": "public, max-age=60, s-maxage=300, stale-while-revalidate=5",
+      "etag": "W/\"d3d4b-E6NEiEjalXpF4jOx7nYi1lgxw74\"",
+      "Content-Encoding": "gzip",
+      "Age": "232",
+      "cf-cache-status": "HIT",
+      "CF-RAY": "a5bdb2e6be8782cb-ARN",
+      "alt-svc": "h3=\":443\"; ma=86400"
+    }
+  },
+  "timeseries_2_24h.json.gz": {
+    "url": "https://prices.runescape.wiki/api/v2/osrs/timeseries?id=2&lookback=24h",
+    "fetched": "2026-11-17T09:27:20.870Z",
+    "status": 200,
+    "request_seq": 5,
+    "headers": {
+      "Date": "Tue, 17 Nov 2026 09:27:21 GMT",
+      "Content-Type": "application/json; charset=utf-8",
+      "Transfer-Encoding": "chunked",
+      "Connection": "close",
+      "Server": "cloudflare",
+      "Server-Timing": [
+        "cfCacheStatus;desc=\"HIT\"",
+        "cfEdge;dur=106,cfOrigin;dur=0"
+      ],
+      "Vary": "Accept-Encoding",
+      "X-DNS-Prefetch-Control": "off",
+      "X-Frame-Options": "SAMEORIGIN",
+      "Strict-Transport-Security": "max-age=31536000; includeSubDomains; preload",
+      "X-Download-Options": "noopen",
+      "X-Content-Type-Options": "nosniff",
+      "X-XSS-Protection": "1; mode=block",
+      "Access-Control-Allow-Origin": "*",
+      "Expires": "Tue, 17 Nov 2026 09:30:10 GMT",
+      "ETag": "W/\"816e-5u8/XFyrPypIdE4/lHtHQWyrf58\"",
+      "Content-Encoding": "gzip",
+      "cf-cache-status": "HIT",
+      "CF-RAY": "a5bdb2f3bbccf3bd-ARN",
+      "alt-svc": "h3=\":443\"; ma=86400"
+    }
+  },
+  "timeseries_2_6m.json.gz": {
+    "url": "https://prices.runescape.wiki/api/v2/osrs/timeseries?id=2&lookback=6m",
+    "fetched": "2026-11-17T09:32:51.081Z",
+    "status": 200,
+    "request_seq": 51,
+    "headers": {
+      "Date": "Tue, 17 Nov 2026 09:32:51 GMT",
+      "Content-Type": "application/json; charset=utf-8",
+      "Transfer-Encoding": "chunked",
+      "Connection": "close",
+      "Server": "cloudflare",
+      "Server-Timing": [
+        "cfCacheStatus;desc=\"HIT\"",
+        "cfEdge;dur=108,cfOrigin;dur=0"
+      ],
+      "Vary": "Accept-Encoding",
+      "X-DNS-Prefetch-Control": "off",
+      "X-Frame-Options": "SAMEORIGIN",
+      "Strict-Transport-Security": "max-age=31536000; includeSubDomains; preload",
+      "X-Download-Options": "noopen",
+      "X-Content-Type-Options": "nosniff",
+      "X-XSS-Protection": "1; mode=block",
+      "Access-Control-Allow-Origin": "*",
+      "Expires": "Wed, 18 Nov 2026 00:00:10 GMT",
+      "ETag": "W/\"51c3-/UYtKkJIhyBDDMzDY3PazZGqF2I\"",
+      "Content-Encoding": "gzip",
+      "cf-cache-status": "HIT",
+      "CF-RAY": "a5bdbb035fa75007-TLL",
+      "alt-svc": "h3=\":443\"; ma=86400"
+    }
+  },
+  "timeseries_2_7d.json.gz": {
+    "url": "https://prices.runescape.wiki/api/v2/osrs/timeseries?id=2&lookback=7d",
+    "fetched": "2026-11-17T09:27:23.025Z",
+    "status": 200,
+    "request_seq": 6,
+    "headers": {
+      "Date": "Tue, 17 Nov 2026 09:27:23 GMT",
+      "Content-Type": "application/json; charset=utf-8",
+      "Transfer-Encoding": "chunked",
+      "Connection": "close",
+      "Server": "cloudflare",
+      "Server-Timing": [
+        "cfCacheStatus;desc=\"HIT\"",
+        "cfEdge;dur=106,cfOrigin;dur=0"
+      ],
+      "Vary": "Accept-Encoding",
+      "X-DNS-Prefetch-Control": "off",
+      "X-Frame-Options": "SAMEORIGIN",
+      "Strict-Transport-Security": "max-age=31536000; includeSubDomains; preload",
+      "X-Download-Options": "noopen",
+      "X-Content-Type-Options": "nosniff",
+      "X-XSS-Protection": "1; mode=block",
+      "Access-Control-Allow-Origin": "*",
+      "Expires": "Tue, 17 Nov 2026 10:00:10 GMT",
+      "ETag": "W/\"4d02-7wmr8XFreG6xhykn29IuMJEO6gA\"",
+      "Content-Encoding": "gzip",
+      "cf-cache-status": "HIT",
+      "CF-RAY": "a5bdb3012c44f327-ARN",
+      "alt-svc": "h3=\":443\"; ma=86400"
+    }
+  },
+  "v1_5m.json.gz": {
+    "url": "https://prices.runescape.wiki/api/v1/osrs/5m",
+    "fetched": "2026-11-17T09:27:25.192Z",
+    "status": 200,
+    "request_seq": 7,
+    "headers": {
+      "Date": "Tue, 17 Nov 2026 09:27:25 GMT",
+      "Content-Type": "application/json; charset=utf-8",
+      "Transfer-Encoding": "chunked",
+      "Connection": "close",
+      "Server": "cloudflare",
+      "Server-Timing": [
+        "cfCacheStatus;desc=\"HIT\"",
+        "cfEdge;dur=6,cfOrigin;dur=0"
+      ],
+      "Vary": "Accept-Encoding",
+      "X-DNS-Prefetch-Control": "off",
+      "X-Frame-Options": "SAMEORIGIN",
+      "Strict-Transport-Security": "max-age=31536000; includeSubDomains; preload",
+      "X-Download-Options": "noopen",
+      "X-Content-Type-Options": "nosniff",
+      "X-XSS-Protection": "1; mode=block",
+      "Access-Control-Allow-Origin": "*",
+      "Expires": "Tue, 17 Nov 2026 09:30:10 GMT",
+      "ETag": "W/\"2017d-t+U1jrUU6dDQVpG3JvLquPXvgn8\"",
+      "Content-Encoding": "gzip",
+      "Age": "135",
+      "cf-cache-status": "HIT",
+      "CF-RAY": "a5bdb30e8c4b5c23-TLL",
+      "alt-svc": "h3=\":443\"; ma=86400"
+    }
+  }
+}

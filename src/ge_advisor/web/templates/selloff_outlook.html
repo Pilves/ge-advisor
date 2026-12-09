@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% set active_page = 'market' %}
+{% block title %}Price outlook{% endblock %}
+{% block style %}
+  .outlook { max-width: 64rem; }
+  .outlook p { max-width: 72ch; }
+  .outlook .grid th[scope=row] { text-align: left; overflow-wrap: anywhere; }
+  .outlook .numbers { text-align: right; }
+  @media (max-width: 44rem) {
+    .outlook .grid, .outlook .grid tbody { display: block; }
+    .outlook .grid thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .outlook .grid tr { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); padding: var(--s2); border-bottom: 1px solid var(--line); }
+    .outlook .grid th[scope=row] { grid-column: 1 / -1; border: 0; }
+    .outlook .grid .numbers { border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+    .outlook .numbers::before { display: block; content: attr(data-label); color: var(--muted); font-size: var(--t-xs); }
+  }
+{% endblock %}
+{% block content %}
+<div class="outlook" id="price-outlook" data-now="{{ now }}" data-next="{{ next_check }}" data-end="{{ outlook.horizon_end if outlook else 0 }}">
+  <a href="/market">Market</a>
+  <h1>Price outlook</h1>
+  <p>Experimental forecasts of the lowest five-minute average instant-sell price in a 30-minute window. Estimates apply when the item trades on the sell side in all six buckets.</p>
+  {% if outlook %}
+  <p><b>Forecast window</b> {{ outlook.as_of|ts }}–{{ outlook.horizon_end|clock }} · issued {{ outlook.issued_at|clocks }}</p>
+  {% endif %}
+  {% if outlook and outlook.rows %}
+  <div id="outlook-rows">
+  {% if outlook.early_watch %}
+  {% set early = outlook.early_watch %}
+  <section class="panel" aria-labelledby="early-h">
+    <div class="ph"><h2 id="early-h">Early warning · paper test</h2></div>
+    <div class="panel-body">
+      <p><strong>{% if early.item_id in names %}<a href="{{ item_href(early.item_id, '/market/selloffs') }}">{{ names[early.item_id] }}</a>{% else %}Item {{ early.item_id }}{% endif %}</strong> · {{ '%.1f'|format(early.onset_probability * 100) }}% estimated chance of a new drop, compared with {{ '%.1f'|format(early.onset_item_baseline * 100) }}% from the item’s historical rate.</p>
+      <p>All six available sell averages stayed above the drop threshold. For an early warning to count, the last unpublished bucket and the first five minutes of the forecast must also stay above it. A five-minute sell average must then fall at least 3% below {{ early.reference_gp|gp }} GP before the window ends. The test requires a sell price in every interval.</p>
+      <p class="small muted">For the full window, the estimated median low is {{ early.low_p50_gp|gp }} GP and the downside low is {{ early.low_p10_gp|gp }} GP. This paper test tracks future results.</p>
+    </div>
+  </section>
+  {% endif %}
+  <section class="panel" aria-labelledby="outlook-h">
+    <div class="ph"><h2 id="outlook-h">Largest estimated drop probabilities</h2></div>
+    <div class="panel-body">
+      <p>Chance of a drop of at least 3% from the last observed sell price. The median low is the middle estimate. The downside low is the 10th percentile. The model puts a 1 in 10 chance on a lower price.</p>
+      <p class="small muted">{{ outlook.rows|length }} of {{ outlook.eligible_items }} eligible items · prices in GP</p>
+    </div>
+    <table class="grid">
+      <thead><tr><th scope="col">Item</th><th scope="col" class="numbers">Drop chance</th><th scope="col" class="numbers">Last sell</th><th scope="col" class="numbers">Median low</th><th scope="col" class="numbers">Downside low</th></tr></thead>
+      <tbody>
+      {% for row in outlook.rows %}
+      <tr>
+        <th scope="row">{% if row.item_id in names %}<a href="{{ item_href(row.item_id, '/market/selloffs') }}">{{ names[row.item_id] }}</a>{% else %}Item {{ row.item_id }}{% endif %} {% if row.alert %}<span class="tag warn">Higher drop risk</span>{% endif %}</th>
+        <td class="numbers" data-label="Drop chance">{{ '%.1f'|format(100 * row.drop_probability) }}%</td>
+        <td class="numbers" data-label="Last sell">{{ row.reference_gp|gp }}</td>
+        <td class="numbers" data-label="Median low">{{ row.low_p50_gp|gp }}</td>
+        <td class="numbers" data-label="Downside low">{{ row.low_p10_gp|gp }}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  </div>
+  <p id="outlook-expired" hidden>This forecast window has ended. <a href="/market/selloffs">Check the latest outlook</a>.</p>
+  {% elif outlook %}
+  <p>No items met the activity and price criteria for this window.</p>
+  {% else %}
+  <p>No current forecast is available. New windows start every half hour.</p>
+  {% endif %}
+  <p class="small muted">In the November 19 holdout, only 1 of 12 historical warnings showed at least one full five-minute bucket of advance notice. These market estimates have yet to establish profitable order prices.</p>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  (() => {
+    let panel, startWall, startElapsed, next, timer, fetching = false;
+    function reset(element) {
+      panel = element;
+      startWall = Date.now();
+      startElapsed = performance.now();
+      next = Number(panel.dataset.next);
+    }
+    function now() {
+      const elapsed = Math.max(Date.now() - startWall, performance.now() - startElapsed);
+      return Number(panel.dataset.now) + elapsed / 1000;
+    }
+    function check() {
+      clearTimeout(timer);
+      const t = now(), end = Number(panel.dataset.end);
+      if (end && t >= end && panel.querySelector('#outlook-rows')) {
+        panel.querySelector('#outlook-rows').hidden = true;
+        panel.querySelector('#outlook-expired').hidden = false;
+      }
+      if (document.hidden) return;
+      if (t >= next && !fetching) refresh();
+      const wake = end > t ? Math.min(end, next) : next;
+      timer = setTimeout(check, Math.max(0, wake - t) * 1000 + 5);
+    }
+    async function refresh() {
+      fetching = true;
+      const t = now(), boundary = (Math.floor(t / 1800) + 1) * 1800;
+      next = boundary - 105 > t ? Math.min(t + 300, boundary - 105) : Math.min(t + 30, boundary);
+      try {
+        const response = await fetch('/market/selloffs', {cache:'no-store', signal:AbortSignal.timeout(8000)});
+        if (!response.ok || document.hidden) return;
+        if (new URL(response.url).pathname === '/access') {
+          location.assign(response.url);
+          return;
+        }
+        const html = await response.text();
+        const fresh = new DOMParser().parseFromString(html, 'text/html').querySelector('#price-outlook');
+        if (fresh && !document.hidden) {
+          panel.replaceWith(fresh);
+          reset(fresh);
+        }
+      } catch {
+        // Keep the existing view and its expiry deadline during temporary network failures.
+      } finally {
+        fetching = false;
+        check();
+      }
+    }
+    reset(document.getElementById('price-outlook'));
+    document.addEventListener('visibilitychange', check);
+    window.addEventListener('pageshow', check);
+    check();
+  })();
+</script>
+{% endblock %}

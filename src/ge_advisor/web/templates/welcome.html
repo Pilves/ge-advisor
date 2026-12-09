@@ -1,0 +1,171 @@
+{#- The front page for visitors who are not signed in: what it is, what it shows, how to start, and
+    the questions people ask before they let a website read a folder. Every answer here is true of
+    the code: account-access.js and connect.js open only state.json and the event log, only a digest
+    of the account hash leaves the PC, sessions last session_days (accounts.DEVICE_SECONDS). -#}
+{% extends "base.html" %}
+{% set public_page = 'welcome' %}
+{% block page_title %}GE Advisor · what to flip on the Grand Exchange{% endblock %}
+{% block social %}
+<meta name="description" content="{{ description }}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="GE Advisor">
+<meta property="og:title" content="GE Advisor · what to flip on the Grand Exchange">
+<meta property="og:description" content="{{ description }}">
+<meta property="og:url" content="{{ request.base_url }}">
+<meta property="og:image" content="{{ request.base_url }}static/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="GE Advisor: a list of Grand Exchange offers to place, with prices and quantities">
+<meta name="twitter:card" content="summary_large_image">
+{% endblock %}
+{% block htmx %}{% endblock %}
+{% block topbar %}{% include "_public_header.html" %}{% endblock %}
+{% block style %}
+{% include "_public.css" %}
+  main { padding-top: 0; }
+  .wl { max-width: 70rem; margin: 0 auto; }
+  .wl h2 { margin: 0 0 var(--s4); font-size: var(--t-xl); letter-spacing: -.01em; }
+  .wl section + section { margin-top: 4.5rem; }
+
+  .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); gap: var(--s6) 4rem; align-items: center; padding: 4rem 0 0; }
+  .hero h1 { max-width: 14ch; margin: 0 0 var(--s4); font-size: clamp(2.125rem, 1.35rem + 2.4vw, 3.25rem); font-weight: 750; line-height: 1.05; letter-spacing: -.028em; text-wrap: balance; }
+  .hero .lede { max-width: 33rem; font-size: 1.125rem; }
+  .cta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s5); }
+  .cta > a:not(.btn) { font-weight: 600; }
+  .promises { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); margin: var(--s5) 0 0; padding: 0; list-style: none; color: var(--muted); font-size: var(--t-sm); font-weight: 550; }
+  .promises li { display: inline-flex; align-items: center; gap: .45rem; }
+  .promises .i { color: var(--fg); }
+  #on-phone { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: var(--s4) 0 0; padding: var(--s3); border-radius: var(--r3); background: var(--raised); max-width: 34rem; }
+  #on-phone p { margin: 0; font-weight: 600; }
+  #on-phone .cp.path { max-width: none; }
+
+  /* The example list: the Flip page's own pieces (picture slot, number wells), with invented numbers. */
+  .sample { margin: 0; box-shadow: var(--shadow); }
+  .sample .ph { border-bottom: 1px solid var(--line); }
+  .sample .ph .tag { margin-left: auto; }
+  .mini-strip { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); margin: 0; padding: var(--s2) var(--s3); max-width: none; border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--t-sm); }
+  .mini-strip span { display: inline-flex; align-items: center; gap: .35rem; }
+  .mini-strip b { color: var(--fg); }
+  .live { width: .5rem; height: .5rem; border-radius: 50%; background: var(--gain); }
+  .rows { margin: 0; padding: 0; list-style: none; counter-reset: row; }
+  .rows li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); border-top: 1px solid var(--line); counter-increment: row; animation: rise 520ms var(--ease-out) both; }
+  .rows li:first-child { border-top: 0; }
+  .rows li:nth-child(2) { animation-delay: 90ms; } .rows li:nth-child(3) { animation-delay: 180ms; }
+  .rows li::before { content: counter(row) "."; width: 1.1rem; color: var(--muted); font-size: var(--t-sm); }
+  .rows .name { flex: 1; min-width: 7rem; font-weight: 650; }
+  .rows .act { display: inline-flex; align-items: center; gap: var(--s2); }
+  .rows .what { color: var(--muted); font-size: var(--t-sm); }
+  .rows .x { color: var(--muted); }
+  .sample .foot-note { display: flex; align-items: center; gap: .4rem; }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+  .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5) var(--s6); margin: 0; padding: 0; list-style: none; counter-reset: step; }
+  .steps li { position: relative; padding-top: 3rem; counter-increment: step; }
+  .steps li::before { content: counter(step); position: absolute; top: 0; left: 0; display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 50%; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line-2); font-weight: 700; }
+  .steps li:not(:last-child)::after { content: ""; position: absolute; top: 1.125rem; left: 3rem; right: calc(-1 * var(--s6) + .75rem); height: 1px; background: var(--line-2); }
+  .steps h3 { margin: 0 0 var(--s1); font-size: var(--t-lg); }
+  .steps p { margin: 0 0 var(--s3); color: var(--muted); }
+  .chip { display: inline-flex; align-items: center; gap: .45rem; padding: .3rem .6rem; border-radius: var(--r2); background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); font-size: var(--t-sm); font-weight: 600; }
+  .chip.mono { font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace; font-weight: 500; }
+  .chip .sep { color: var(--muted); }
+
+  .faq { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5) var(--s6); margin: 0; }
+  .faq div { padding-top: var(--s4); border-top: 1px solid var(--line-2); }
+  .faq dt { display: flex; align-items: center; gap: .5rem; margin-bottom: var(--s1); font-weight: 700; }
+  .faq dd { margin: 0; color: var(--muted); }
+  .faq dd b { color: var(--fg); font-weight: 600; }
+
+  .close { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s4); padding: var(--s5); border-radius: var(--r3); background: var(--panel); }
+  .close h2 { margin: 0; }
+  .close .cta { gap: var(--s3) var(--s4); }
+  .site-foot { margin: var(--s6) 0 0; padding-top: var(--s4); border-top: 1px solid var(--line); color: var(--muted); font-size: var(--t-sm); max-width: none; }
+
+  @media (max-width: 60rem) {
+    .hero { grid-template-columns: minmax(0, 1fr); padding-top: 2.5rem; gap: var(--s5); }
+    .hero h1 { max-width: 16ch; }
+    .steps, .faq { grid-template-columns: minmax(0, 1fr); gap: var(--s5); }
+    .steps li { padding: 0 0 0 3rem; min-height: 2.25rem; }
+    .steps li:not(:last-child)::after { top: 2.75rem; bottom: calc(-1 * var(--s5) + .5rem); left: 1.125rem; right: auto; width: 1px; height: auto; }
+    .wl section + section { margin-top: 3rem; }
+  }
+  @media (max-width: 40rem) {
+    main { padding-left: var(--s4); padding-right: var(--s4); }
+    .hero { padding-top: var(--s5); }
+    .hero .lede { font-size: var(--t-lg); }
+    .cta { flex-direction: column; align-items: stretch; text-align: center; }
+    .rows li { display: grid; grid-template-columns: 1.1rem auto minmax(0, 1fr); row-gap: var(--s2); }
+    .rows .act { grid-column: 2 / -1; }
+    .close { padding: var(--s4); }
+  }
+{% endblock %}
+{% block content %}
+{% include "_public_icons.html" %}
+<div class="wl">
+  <section class="hero" aria-labelledby="hero-h">
+    <div>
+      <h1 id="hero-h">What to flip next, with the numbers to type</h1>
+      <p class="lede">GE Advisor reads your Grand Exchange offers through the GE Bridge plugin and tells you what to buy, at what price, how many, and what to sell it for. You place every offer yourself.</p>
+      <div class="cta">
+        <a class="btn go big" href="/access">Connect on your PC <svg class="i" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        <a href="/access?pair">Already set up? Pair this device</a>
+      </div>
+      <div id="on-phone" hidden>
+        <p>Setup happens on the PC that runs RuneLite. Copy this link to open it there:</p>
+        <button type="button" class="cp path" data-copy="{{ request.base_url }}" data-copy-label="Link"><span>{{ request.base_url }}</span><i aria-hidden="true"></i></button>
+      </div>
+      <ul class="promises">
+        <li><svg class="i" aria-hidden="true"><use href="#i-hands-off"/></svg>Never clicks or types in the game</li>
+        <li><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>Reads one plugin folder</li>
+        <li><svg class="i" aria-hidden="true"><use href="#i-key"/></svg>No password or email</li>
+      </ul>
+    </div>
+    <figure class="panel sample" aria-labelledby="sample-h">
+      <div class="ph"><h2 id="sample-h">Do this next</h2><span class="tag">Example, not live prices</span></div>
+      <p class="mini-strip"><span><svg class="i" aria-hidden="true"><use href="#i-coins"/></svg>Cash <b>4.20M</b></span><span><svg class="i" aria-hidden="true"><use href="#i-slots"/></svg><b>5 free</b> of 8</span><span><i class="live" aria-hidden="true"></i>Game <b>3 s</b></span></p>
+      <ol class="rows">
+        {%- for name, icon, what, price, qty in [('Nature rune', 'Nature_rune.png', 'Place bid', 89, 2600), ('Teak logs', 'Teak_logs.png', 'Place bid', 46, 13000), ('Death rune', 'Death_rune.png', 'List at', 178, 1500)] %}
+        <li><span class="pic"><img src="https://oldschool.runescape.wiki/images/{{ icon }}" alt="" width="30" height="30" loading="lazy"></span><span class="name">{{ name }}</span><span class="act"><span class="what">{{ what }}</span><button type="button" class="cp" data-copy="{{ price }}" data-copy-label="{{ 'Buy' if what == 'Place bid' else 'Sell' }} price">{{ '{:,}'.format(price) }}<i aria-hidden="true"></i></button><span class="x" aria-hidden="true">×</span><button type="button" class="cp" data-copy="{{ qty }}" data-copy-label="Quantity">{{ '{:,}'.format(qty) }}<i aria-hidden="true"></i></button></span></li>
+        {%- endfor %}
+      </ol>
+      <figcaption class="foot-note"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Click a number to copy it, then type it into the GE.</figcaption>
+    </figure>
+  </section>
+
+  <section aria-labelledby="steps-h">
+    <h2 id="steps-h">Start in three steps</h2>
+    <ol class="steps">
+      <li><h3>Install GE Bridge</h3><p>A RuneLite plugin that saves your GE offers to files on your PC.</p><span class="chip"><svg class="i" aria-hidden="true"><use href="#i-nav-market"/></svg>Plugin Hub: GE Bridge</span></li>
+      <li><h3>Connect its folder</h3><p>Once, in Chrome or Edge on the same PC.</p><span class="chip mono">.runelite<span class="sep">/</span>plugin-data<span class="sep">/</span>ge-bridge</span></li>
+      <li><h3>Follow the list</h3><p>Place the offers in the game. Keep the list open on that PC and it updates as they fill.</p><span class="chip"><svg class="i" aria-hidden="true"><use href="#i-live"/></svg>Updates from your game</span></li>
+    </ol>
+  </section>
+
+  <section aria-labelledby="faq-h">
+    <h2 id="faq-h">Before you connect</h2>
+    <dl class="faq">
+      <div><dt><svg class="i" aria-hidden="true"><use href="#i-hands-off"/></svg>Does it touch the game?</dt><dd>No. It never clicks, types or reads the game’s memory. It reads the files GE Bridge saves, and you place every offer.</dd></div>
+      <div><dt><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>What does it read?</dt><dd>Only the GE Bridge folder you choose, read-only: its save file and trade log. Nothing else on your PC.</dd></div>
+      <div><dt><svg class="i" aria-hidden="true"><use href="#i-send"/></svg>What leaves my PC?</dt><dd>Your GE offers, coins, carried items and trades. <b>Never your character name</b>: your account is known by a one-way fingerprint.</dd></div>
+      <div><dt><svg class="i" aria-hidden="true"><use href="#i-key"/></svg>Password or email?</dt><dd>Neither. Using this browser renews its {{ session_days }}-day sign-in. Save the recovery key in case you lose access.</dd></div>
+      <div><dt><svg class="i" aria-hidden="true"><use href="#i-box"/></svg>What is kept, and for how long?</dt><dd>Your offers and trades stay in your own GE Advisor account until you delete it from the Account page. Earlier release backups can retain a copy until they rotate.</dd></div>
+      <div><dt><svg class="i" aria-hidden="true"><use href="#i-phone"/></svg>Can I use my phone?</dt><dd>Yes, after connecting on your PC: pair the phone with an 8-character code and it shows the same list.</dd></div>
+    </dl>
+  </section>
+
+  <section class="close" aria-labelledby="close-h">
+    <h2 id="close-h">One plugin, one folder</h2>
+    <div class="cta">
+      <a class="btn go big" href="/access">Connect on your PC <svg class="i" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      <a href="/access?pair">Pair this device</a>
+    </div>
+  </section>
+
+  <p class="site-foot">Prices: OSRS Wiki real-time prices. GE Bridge is on the RuneLite Plugin Hub. Not affiliated with Jagex.</p>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  // Phones and browsers without the folder picker cannot connect here: offer the link for the PC.
+  if (!window.showDirectoryPicker || navigator.userAgentData?.mobile) document.getElementById('on-phone').hidden = false;
+</script>
+{% endblock %}

@@ -1,0 +1,62 @@
+{#- The ignore list (ignore_list.py, web/ignore.py). Each part is one line where it is used:
+    ignore_button in a suggestion's details (_macros.why_panel), ignored_section with the folded
+    reference sections (_flip_later.html), item_toggle on the item page. web/ignore.py renders
+    this file alone with `fragment` for its responses; an import renders nothing. -#}
+
+{%- macro ignore_button(o) -%}
+<button type="button" class="linkish ignore-btn" data-ignore-ui hx-post="/ignored/{{ o.item_id }}/add" hx-target="closest tbody" hx-swap="outerHTML" hx-on::config-request="const row = this.closest('tbody'); event.detail.parameters.height = row.offsetHeight; event.detail.parameters.top = Math.round(this.getBoundingClientRect().top - row.getBoundingClientRect().top); event.detail.parameters.span = this.closest('td').colSpan" aria-label="Ignore {{ o.name }}: stop suggesting it">Ignore this item</button>
+{%- endmacro %}
+
+{#- Replaces the ignored row in place: at the row's height, with Undo where Ignore was, so nothing
+    under the pointer moves. Once the pointer leaves the table the gap closes to one line; the
+    next refresh drops it and fills the slot. -#}
+{%- macro line_body(height, top, span) -%}
+<tbody class="ignored-line"><tr><td colspan="{{ span or 1 }}"{% if height %} style="height:{{ height }}px"{% endif %}><p{% if top %} style="padding-top:{{ top }}px"{% endif %}>{{ caller() }}</p></td></tr></tbody>
+{%- endmacro %}
+
+{%- macro ignored_line(item_id, name, height, top, span) -%}
+{%- call line_body(height, top, span) %}Ignored {{ name }}. <button type="button" class="linkish" autofocus hx-post="/ignored/{{ item_id }}/remove" hx-target="closest tbody" hx-swap="outerHTML" hx-vals='{"height": "{{ height or '' }}", "top": "{{ top or '' }}", "span": "{{ span or '' }}"}'>Undo</button>{% endcall %}
+{%- endmacro %}
+
+{%- macro restored_line(name, height, top, span) -%}
+{%- call line_body(height, top, span) %}<span role="status">{{ name }} is back in your suggestions.</span>{% endcall %}
+{%- endmacro %}
+
+{#- Loads itself (`ignored` none: the empty shell the page renders), so neither a cached page nor
+    a row's Undo can leave it behind: GET /ignored after load and after every change. -#}
+{%- macro ignored_section(ignored) -%}
+<details class="panel" id="ignored-items" data-ignore-ui hx-get="/ignored" hx-trigger="load, ignore-changed from:body, cockpit-refresh" hx-swap="morph:outerHTML" hx-ext="morph"><summary class="ph"><h2>Ignored items</h2>{% if ignored is not none %}<p class="sum"><b>{{ ignored.rows|length }}</b> not suggested for buying</p>{% endif %}<svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
+  <style>
+    table.grid .ignored-line td { color: var(--muted); font-size: .85rem; vertical-align: top; padding: .55rem .65rem; }
+    .ignored-line p { margin: 0; }
+    #ignored-items ul { list-style: none; margin: 0 0 .6rem; padding: 0; }
+    #ignored-items li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .6rem; padding: .3rem 0; border-bottom: 1px solid var(--line); }
+    #ignored-items li .small { color: var(--muted); }
+  </style>
+  {%- if ignored is not none %}
+  <div class="panel-body">
+    {%- if ignored.rows %}
+    <ul aria-label="Ignored items">{% for r in ignored.rows %}<li><a href="/items/{{ r.item_id }}">{{ r.name }}</a><button type="button" class="linkish" hx-post="/ignored/{{ r.item_id }}/remove" hx-swap="none" aria-label="Remove {{ r.name }}: suggest it again">Remove</button></li>{% endfor %}</ul>
+    {%- else %}
+    <p class="small muted">Nothing ignored. To stop an item being suggested, open its row and choose Ignore this item.</p>
+    {%- endif %}
+    {%- if ignored.never_filled %}
+    <p class="small">Bought nothing from 3 or more of your buy offers in the last 14 days:</p>
+    <ul aria-label="Items your buy offers did not fill">{% for r in ignored.never_filled %}<li><a href="/items/{{ r.item_id }}">{{ r.name }}</a><span class="small">{{ r.offers }} offers, none filled</span><button type="button" class="linkish" hx-post="/ignored/{{ r.item_id }}/add" hx-swap="none" aria-label="Ignore {{ r.name }}: stop suggesting it">Ignore</button></li>{% endfor %}</ul>
+    {%- endif %}
+  </div>
+  {%- endif %}
+</details>
+{%- endmacro %}
+
+{#- Posted by htmx, which sends the page's origin; a plain form post (no script) is the
+    fallback the private app also accepts. -#}
+{%- macro item_toggle(item_id, name, ignored, return_to) -%}
+<form class="inline" method="post" action="/ignored/{{ item_id }}/{{ 'remove' if ignored else 'add' }}" hx-post="/ignored/{{ item_id }}/{{ 'remove' if ignored else 'add' }}" hx-swap="outerHTML" data-ignore-ui><input type="hidden" name="return_to" value="{{ return_to }}">{% if ignored %}<span class="tag">Ignored</span> <span class="small muted">Not suggested for buying.</span> <button type="submit" class="small">Undo</button>{% else %}<button type="submit" class="small" aria-label="Ignore {{ name }}: stop suggesting it">Ignore</button>{% endif %}</form>
+{%- endmacro %}
+
+{%- if fragment == 'add' %}{{ ignored_line(item_id, name, height, top, span) }}
+{%- elif fragment == 'remove' %}{{ restored_line(name, height, top, span) }}
+{%- elif fragment == 'list' %}{{ ignored_section(ignored) }}
+{%- elif fragment == 'item' %}{{ item_toggle(item_id, name, ignored, return_to) }}
+{%- endif %}

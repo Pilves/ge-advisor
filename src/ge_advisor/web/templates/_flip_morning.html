@@ -1,0 +1,81 @@
+{#- Start of day: what last night left in the GE, as an ordered checklist recomputed from the bridge,
+    the event log and last night's recorded picks on every refresh. Context: sod
+    (cockpit.Cockpit.start_of_day), qs, back_qs, now, ge, market, params. -#}
+{% set item_url = item_url if item_url is defined else item_icon.lookup() %}
+{% from "_pic.html" import item_pic %}
+{% from "_macros.html" import copy, help, hold_steps, test_chip %}
+{%- set m = sod.money %}
+{%- set r = sod.result %}
+{%- set est_label = {'likely_filled': 'probably filled', 'partly': 'maybe part-filled', 'unlikely': 'probably not filled', 'unknown': 'fill unknown'} %}
+<section class="panel night-mode" id="morning" data-section="morning" hx-get="/flip/section/morning{{ qs }}" hx-trigger="cockpit-refresh" hx-swap="morph:outerHTML" hx-ext="morph" aria-labelledby="morning-h">
+  <div class="ph"><h2 id="morning-h">Start of day</h2>{{ updating_marker('morning') }}
+    <p class="sum night-sum" data-night>
+    {%- if not sod.night %}<b>Nothing from last night</b>
+    {%- elif not r.bids %}<b>Last night:</b> {{ 'none of the overnight picks was placed' if r.picks_shown else 'no bids out' }}
+    {%- else %}<b>Last night:</b> {{ r.bids }} bid{{ '' if r.bids == 1 else 's' }}{% if r.picks == r.bids %}, {{ 'the overnight pick' if r.bids == 1 else 'all overnight picks' }}{% elif r.picks %} ({{ r.picks }} overnight pick{{ '' if r.picks == 1 else 's' }}){% endif %}
+      {%- if r.filled %} · {{ r.filled }} filled: <span title="{{ r.paid|gp }} gp">{{ r.paid|gpk }}</span> of stock{% if r.priced_paid %}, worth <span title="{{ r.worth|gp }} gp after tax at the list prices below: a mark, not profit">{{ r.worth|gpk }}</span> at list (mark <b class="{{ 'pos' if r.worth > r.priced_paid else 'neg' if r.worth < r.priced_paid }}">{{ (r.worth - r.priced_paid)|signed }}</b>){% endif %}{% if r.unpriced %}, {{ r.unpriced|gp }} unpriced{% endif %}{% else %} · none filled{% endif %}
+      {%- if r.idle %} · <span title="{{ r.idle|gp }} gp">{{ r.idle|gpk }}</span> of bid capital went unspent{% endif %}
+      {%- if r.day_bids %} · <b>{{ r.day_bids }} day bid{{ '' if r.day_bids == 1 else 's' }} left</b> (<span title="{{ r.day_gp|gp }} gp">{{ r.day_gp|gpk }}</span>){% if r.picks_shown and not r.picks %}, no overnight pick placed{% endif %}{% endif %}
+    {%- endif %}</p>
+    <a class="btn back" href="/flip{{ back_qs }}">Back to trading</a>
+    {% call help('Start of day') %}<p>Work down the list at the Grand Exchange. It is rebuilt from GE Bridge on every refresh, so rows go as you collect, cancel and place. The line at the top is what last night's bids did: the stock they bought, what it is worth after tax at the list prices here (a mark, not profit) and the gp that sat in bids that did not fill.</p><p><b>Last night's bids:</b> an overnight pick stays while its buy window runs; after that what has not filled is cancelled and the gp goes to today's picks, as does a day bid left overnight. In the Oct–Nov replay an overnight bid that bought nothing by morning and was kept until the evening made about +2% of its gp (3 in 10 bought anything); Buy now made about 0.7% a 2 h session, so a day of play earns more with the slot. Not playing today? Leaving them is the better bet.</p><p><b>What you hold</b> lists as on Sell &amp; offers: what a pick bought at the higher of its planned ask and the 15-min price, never under break-even.</p><p><b>Today's picks</b> are Buy now's, sized to the coins you carry{% if ge and ge.bank_loaded %} and in the bank{% endif %}, what the cancels free and what finished offers hold; slots are what is left after sells, listings and bids you leave.</p>{% endcall %}
+  </div>
+  {% if morning_funding_pending %}<p role="status">Updating the checklist for your current offers, stock and coins.</p>{% endif %}
+  <fieldset class="ticket-list" id="morning-tickets" aria-labelledby="morning-h"{{ ' disabled' if morning_funding_pending }}>
+  {%- if not morning_funding_pending %}
+  {%- if sod.source == 'last_seen' %}
+  <p class="banner">Your account as last seen {{ (now - sod.as_of)|span }} ago: do these steps when you log in.</p>
+  {%- elif sod.source == 'manual' %}
+  <p class="banner">What-if: planned with the budget and slots you set.</p>
+  {%- elif ge and ge.fresh and not ge.total_cash_known %}
+  <p class="banner">Bank coins not counted: open your bank so GE Bridge can see them.</p>
+  {%- endif %}
+  <ol class="steps">
+    <li><h3>Collect</h3>
+      {%- if sod.collect %}
+      <table class="grid step"><tbody>
+        {%- for e in sod.collect %}
+        <tr id="sod-collect-{{ e.slot }}"><td class="c-verb">Collect</td><td class="c-item">{{ item_pic(e.item_id, item_url) }}{{ e.name }}</td>
+          <td class="c-what">{% if e.collect_gp is none %}Check the collection box{% elif e.side == 'sell' %}{% if e.collect_minimum %}at least {% endif %}<span title="{{ e.collect_gp|gp }} gp after tax">{{ e.collect_gp|gpk }}</span> gp{% if e.collect_qty %} · {{ e.collect_qty|gp }} unsold{% endif %}{% else %}{{ e.collect_qty|gp }} bought{% if e.collect_gp %} · {{ e.collect_gp|gpk }} gp back{% endif %}{% endif %}</td>
+          <td class="c-note muted">{% if e.side == 'buy' and e.action == 'list' %}then list at {{ e.action_price|gp }}{% endif %}</td></tr>
+        {%- endfor %}
+      </tbody></table>
+      {%- else %}<p class="muted none">Nothing to collect.</p>{% endif %}
+    </li>
+    <li><h3>Last night's bids</h3>
+      {%- if sod.bids or sod.today %}
+      <table class="grid step"><tbody>
+        {%- for b in sod.bids %}
+        {%- set leave = b.call.action == 'leave' %}
+        {%- set est = b.probable_fill.estimate if b.probable_fill else none %}
+        <tr id="sod-bid-{{ b.slot }}"><td class="c-verb {{ 'keep' if leave else 'drop' }}">{{ 'Leave' if leave else 'Cancel' }}</td><td class="c-item">{{ item_pic(b.item_id, item_url) }}{{ b.name }}{% if not b.pick %} <span class="tag">day bid</span>{% endif %}</td>
+          <td class="c-what">{{ b.filled|gp }} of {{ b.qty|gp }} @ {{ b.price|gp }}{% if est %} · {{ est_label[est] }}{% endif %}</td>
+          <td class="c-note muted">{% if leave %}buy window until {{ b.call.until|day_clock }}{% else %}frees {% if b.collected_gp is none %}at least {% endif %}<span title="{{ b.call.frees|gp }} gp">{{ b.call.frees|gpk }}</span>{% if b.listing_qty and b.collected_gp is not none and b.list_price %} · then list {{ b.listing_qty|gp }} at {{ b.list_price|gp }}{% endif %}{% endif %}</td></tr>
+        {%- endfor %}
+        {%- for e in sod.today %}
+        <tr id="sod-bid-{{ e.slot }}"><td class="c-verb keep">Leave</td><td class="c-item">{{ item_pic(e.item_id, item_url) }}{{ e.name }}</td><td class="c-what">{{ e.filled|gp }} of {{ e.qty|gp }} @ {{ e.price|gp }}</td><td class="c-note muted">{{ 'bond purchase' if e.bond_purchase else 'placed today' }}</td></tr>
+        {%- endfor %}
+      </tbody></table>
+      {%- else %}<p class="muted none">No bids left from last night.</p>{% endif %}
+    </li>
+    <li><h3>Hold or sell</h3>{{ hold_steps(sod, 'sod', item_url, ge and ge.logged_in and not ge.fresh) }}
+    </li>
+    <li><h3>Place today's picks</h3>
+      <p class="muted none">{% if sod.budget_minimum %}At least {% endif %}{{ m.amount|gpk }} gp free ({{ m.cash|gpk }} coins{% if m.freed %} + {{ m.freed|gpk }} cancelled{% endif %}{% if m.collect %} + {{ m.collect|gpk }} to collect{% endif %}) · {{ m.slots }} slot{{ '' if m.slots == 1 else 's' }}{% if m.staying or m.listing or m.leaving %} ({% if m.staying %}{{ m.staying }} selling{% endif %}{% if m.listing %}{{ ', ' if m.staying }}{{ m.listing }} to list{% endif %}{% if m.leaving %}{{ ', ' if m.staying or m.listing }}{{ m.leaving }} bid{{ '' if m.leaving == 1 else 's' }} left{% endif %}){% endif %}</p>
+      {%- if sod.rows %}
+      <table class="grid step place"><tbody>
+        {%- for o in sod.rows %}
+        <tr id="sod-place-{{ o.item_id }}"><td class="c-verb">Place</td><td class="c-item">{{ item_pic(o.item_id, item_url) }}{{ o.name }} {{ test_chip(o) }}</td>
+          <td class="c-what">{{ copy(o.bid, 'Buy', o.name, inline=true) }} × {{ copy(o.qty, 'Qty', o.name, inline=true) }}</td>
+          <td class="c-note muted">sell at {{ o.ask|gp }} · {{ o.cost|gpk }} · ≈ {{ o.lead|signed }} in {{ (params.horizon_h * 3600)|span }}</td></tr>
+        {%- endfor %}
+      </tbody></table>
+      {%- elif sod.stale %}<p class="muted none">Prices are stale, so no picks now.</p>
+      {%- elif not m.slots %}<p class="muted none">No slot left for picks.</p>
+      {%- elif not m.amount %}<p class="muted none">No gp free for picks.</p>
+      {%- else %}<p class="muted none">No pick passes now.</p>{% endif %}
+    </li>
+  </ol>
+  {%- endif %}
+  </fieldset>
+</section>

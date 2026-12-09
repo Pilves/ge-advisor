@@ -1,0 +1,16 @@
+[Unit]
+Description=Acquire the bounded official Wiki hourly training pilot
+After=network-online.target
+ConditionPathExists=%h/.local/share/ge-advisor/ml/official-bulk-v1/pre-epoch-hourly-pilot.db
+
+[Service]
+Type=oneshot
+UMask=0077
+EnvironmentFile=-%h/.config/ge-advisor/release.env
+Nice=15
+WorkingDirectory=%h/.local/share/ge-advisor/ml/official-bulk-v1/src
+ExecStart=%h/.local/share/ge-advisor/ml/official-bulk-v1/src/.venv/bin/python -m ml.official_archive --store %h/.local/share/ge-advisor/ml/official-bulk-v1/pre-epoch-hourly-pilot.db download
+TimeoutStartSec=infinity
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,217 @@
+{#- Sell & offers: GE slots and items to sell as one action list, most urgent first. Context:
+    actions (cockpit.action_rows), action_count, near_high, ge, market, now, qs. -#}
+{% set item_url = item_url if item_url is defined else item_icon.lookup() %}
+{% from "_pic.html" import item_pic %}
+{% from "_macros.html" import copy, help, flag_tags, last_trade %}
+{% from "_holding_watch.html" import keep_checkbox, watch_group %}
+{%- if sell_verified %}{% set ge = sell_ge %}{% endif %}
+{%- set inventory_stale = ge and ge.logged_in and not ge.fresh %}
+{%- macro status(r) %}
+{%- set paused = market.stale and r.verdict not in ('buy_complete', 'sell_complete') %}
+{%- set est = r.probable_fill.estimate if r.kind == 'slot' and r.probable_fill else none %}
+{%- if r.kind == 'held' %}
+  {%- if inventory_stale %}<span class="v guess">Last seen</span>
+  {%- elif r.cost_status == 'unknown' %}<span class="v guess">Cost unknown</span>
+  {%- elif paused %}<span class="v guess">Price check paused</span>
+  {%- elif r.suggested_ask is none %}<span class="v guess">No trades</span>
+  {%- elif r.verdict == 'cut' %}<span class="v bad"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg>Cut</span>
+  {%- elif r.verdict == 'hold' %}<span class="v attn"><svg class="i" aria-hidden="true"><use href="#i-hold"/></svg>Hold</span>
+  {%- else %}<span class="v attn"><svg class="i" aria-hidden="true"><use href="#i-tag"/></svg>Not listed</span>{% endif %}
+{%- elif est %}<span class="v guess{{ ' yes' if est == 'likely_filled' }}"><svg class="i" aria-hidden="true"><use href="#i-guess"/></svg>{{ {'likely_filled': 'Probably filled', 'partly': 'Maybe part-filled', 'unlikely': 'Probably not filled', 'unknown': 'Fill unknown'}[est] }}</span>
+{%- elif r.verdict == 'personal_buy' %}<span class="v">Bond purchase</span>
+{%- elif paused %}<span class="v guess"><svg class="i" aria-hidden="true"><use href="#i-pause"/></svg>Price check paused</span>
+{%- elif r.verdict == 'buy_complete' %}<span class="v done"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Bought</span>
+{%- elif r.verdict == 'sell_complete' %}<span class="v done"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Sold</span>
+{%- elif r.verdict == 'filling' %}<span class="v ok"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Filling</span>
+{%- elif r.verdict == 'at_market' %}<span class="v ok"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>At market</span>
+{%- elif r.verdict == 'behind' %}<span class="v attn"><svg class="i" aria-hidden="true"><use href="#i-{{ 'up' if r.side == 'buy' else 'down' }}"/></svg>Behind</span>
+{%- elif r.verdict == 'cut' %}<span class="v bad"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg>Cut</span>
+{%- elif r.verdict == 'hold' %}<span class="v {{ 'attn' if r.action else 'ok' }}"><svg class="i" aria-hidden="true"><use href="#i-hold"/></svg>Hold</span>
+{%- elif r.verdict == 'no_margin' %}<span class="v bad"><svg class="i" aria-hidden="true"><use href="#i-hold"/></svg>No margin</span>
+{%- elif r.verdict == 'dead' %}<span class="v bad"><svg class="i" aria-hidden="true"><use href="#i-hold"/></svg>Dead</span>
+{%- elif r.verdict == 'bank' %}<span class="v attn"><svg class="i" aria-hidden="true"><use href="#i-hold"/></svg>Take off</span>
+{%- elif r.verdict == 'window_over' %}<span class="v bad"><svg class="i" aria-hidden="true"><use href="#i-hold"/></svg>Window over</span>
+{%- elif r.verdict == 'life_over' %}<span class="v attn"><svg class="i" aria-hidden="true"><use href="#i-hold"/></svg>Timed out</span>
+{%- elif r.verdict == 'no_trades' %}<span class="v guess">No trades</span>
+{%- else %}<span class="v guess">Price unknown</span>{% endif %}
+{%- endmacro %}
+{%- macro step(r) %}
+{%- set paused = market.stale and r.verdict not in ('buy_complete', 'sell_complete') %}
+{%- set est = r.probable_fill.estimate if r.kind == 'slot' and r.probable_fill else none %}
+{%- if r.kind == 'held' %}
+  {%- if inventory_stale %}<span class="act-m">Waiting for a fresh inventory</span>
+  {%- elif r.cost_status == 'unknown' %}{% if r.market_ask is not none and not paused %}<span class="act-t">List at</span>{{ copy(r.market_ask, 'Sell price', r.name, inline=true) }}<span class="x">×</span>{{ copy(r.to_list, 'Qty', r.name, inline=true) }}<span class="act-m">15-min price; no profit claimed</span>{% else %}<span class="act-t quiet">–</span>{% endif %}
+  {%- elif paused %}{% if r.break_even is not none %}<span class="act-t">List at break-even</span>{{ copy(r.break_even, 'Sell price', r.name, inline=true) }}<span class="x">×</span>{{ copy(r.to_list, 'Qty', r.name, inline=true) }}{% else %}<span class="act-t quiet">–</span>{% endif %}
+  {%- elif r.suggested_ask is none %}{% if r.break_even is not none %}<span class="act-m">break-even {{ r.break_even|gp }}</span>{% endif %}
+  {%- elif r.verdict == 'hold' %}<span class="act-t">List at</span>{{ copy(r.suggested_ask, 'Sell price', r.name, inline=true) }}<span class="x">×</span>{{ copy(r.to_list, 'Qty', r.name, inline=true) }}
+    <span class="act-m">break-even{% if r.market_ask is not none %}; 15-min price {{ r.market_ask|gp }}{% endif %} · {{ r.note }}</span>
+  {%- else %}<span class="act-t">List at</span>{{ copy(r.suggested_ask, 'Sell price', r.name, inline=true) }}<span class="x">×</span>{{ copy(r.to_list, 'Qty', r.name, inline=true) }}
+    <span class="act-m">{% if r.basis in ('planned', 'market') %}{{ {'planned': 'the ask this buy was planned at', 'market': '15-min price'}[r.basis] }} · {% endif %}{% if r.expected_profit_gp is not none %}<span class="{{ 'pos' if r.expected_profit_gp > 0 else 'neg' if r.expected_profit_gp < 0 }}" title="{{ r.expected_profit_gp|gp }} gp after tax">{{ 'loses ' ~ (-r.expected_profit_gp)|gpk if r.expected_profit_gp < 0 else r.expected_profit_gp|signed }}</span>{% if r.cost_status == 'partial' %} on {{ r.cost_qty|gp }}{% endif %} · {% endif %}break-even {{ r.break_even|gp }}{% if r.note %} · {{ r.note }}{% endif %}</span>
+  {%- endif %}
+{%- else %}
+  {%- set later = ' at login' if est else '' %}
+  {%- set keep_note = none %}
+  {%- if r.verdict == 'personal_buy' %}<span class="act-t quiet">Leave bid</span>
+  {%- elif paused and not est %}<span class="act-t quiet">–</span>
+  {%- elif r.verdict in ('buy_complete', 'sell_complete') and r.collect_gp is none %}<span class="act-t">Check the collection box</span><span class="act-m">Balance unknown</span>
+  {%- elif r.verdict == 'buy_complete' %}
+    {%- if r.action == 'list' %}<span class="act-t">Collect, sell at</span>{{ copy(r.action_price, 'Sell price', r.name, inline=true) }}<span class="act-m">{% if r.basis in ('planned', 'market') %}{{ {'planned': 'the ask this buy was planned at', 'market': '15-min price'}[r.basis] }} · {% endif %}{% if r.total_gp is not none and r.total_gp < 0 %}<span class="neg" title="{{ (-r.total_gp)|gp }} gp after tax">loses {{ (-r.total_gp)|gpk }}</span>{% else %}{{ r.unit_profit|signed }} ea{% endif %} · break-even {{ r.break_even|gp }}{% if r.note %} · {{ r.note }}{% endif %}</span>
+    {%- else %}<span class="act-t">Collect {{ r.collect_qty|gp }}{% if r.collect_gp %} and {{ r.collect_gp|gpk }}{% endif %}</span>{% endif %}
+  {%- elif r.verdict == 'sell_complete' %}<span class="act-t">Collect {% if r.collect_minimum %}at least {% endif %}<span title="{{ r.collect_gp|gp }} gp after tax">{{ r.collect_gp|gpk }}</span></span>{% if r.collect_qty %}<span class="act-m">and {{ r.collect_qty|gp }} unsold</span>{% endif %}{% if r.realised_profit_gp is not none %}<span class="act-m">flip <span class="{{ 'pos' if r.realised_profit_gp > 0 else 'neg' }}">{{ r.realised_profit_gp|signed }}</span></span>{% endif %}
+  {%- elif r.action == 'reprice' %}<span class="act-t">{{ 'Raise to' if r.side == 'buy' else 'Lower to' }}</span>{{ copy(r.action_price, 'Buy price' if r.side == 'buy' else 'Sell price', r.name, inline=true) }}{% if r.side == 'buy' and r.action_qty < r.remaining %}<span class="x">×</span>{{ copy(r.action_qty, 'Qty', r.name, inline=true) }}{% endif %}<span class="act-m">{% if r.verdict == 'cut' %}<span class="neg" title="{{ (-r.total_gp)|gp }} gp after tax">loses {{ (-r.total_gp)|gpk }}</span> · break-even {{ r.break_even|gp }} · {{ r.note }}{% elif r.verdict == 'hold' %}break-even; market {{ r.market|gp }} · {{ r.note }}{% elif r.unit_profit is not none %}{{ r.unit_profit|signed }} ea after tax{% elif r.side == 'sell' %}cost unknown{% else %}margin unchecked{% endif %}{{ later }}</span>
+  {%- elif est == 'likely_filled' %}<span class="act-t">Collect at login</span>
+  {#- A quiet hold: its two numbers stay on the row, the reasoning goes to Why. -#}
+  {%- elif r.verdict == 'hold' %}{% set keep_note = r.note %}<span class="act-t quiet">Keep</span><span class="act-m">{% if r.market is not none %}market {{ r.market|gp }}{% else %}no trades lately{% endif %}{% if r.break_even is not none %} · break-even {{ r.break_even|gp }}{% endif %}</span>
+  {%- elif r.verdict == 'no_margin' %}<span class="act-t">Cancel</span><span class="act-m">at {{ r.action_price|gp }} it'd make <span class="neg">{{ r.unit_profit|signed }}</span> ea{% if r.note %} · {{ r.note }}{% endif %}</span>
+  {%- elif r.verdict == 'window_over' %}<span class="act-t">Cancel</span><span class="act-m">overnight window over · frees {% if r.collected_gp is none %}at least {% endif %}<span title="{{ r.collect_gp|gp }} gp">{{ r.collect_gp|gpk }}</span></span>
+  {%- elif r.verdict == 'life_over' %}<span class="act-t">Cancel</span><span class="act-m">no fill in {{ r.idle_s|span }} · frees {% if r.collected_gp is none %}at least {% endif %}<span title="{{ r.collect_gp|gp }} gp">{{ r.collect_gp|gpk }}</span> for the next pick</span>
+  {%- elif r.verdict == 'dead' %}<span class="act-t">Free this slot</span><span class="act-m">no fill in {{ r.idle_s|span }}</span>
+  {%- elif r.verdict == 'bank' %}<span class="act-t">Cancel, keep the rest</span><span class="act-m">no buyer at your ask · {{ r.note }}</span>
+  {%- elif r.verdict == 'no_trades' %}<span class="act-t quiet">Wait</span><span class="act-m">no trades lately</span>
+  {%- elif r.verdict in ('filling', 'at_market') %}<span class="act-t quiet">Keep</span><span class="act-m">{% if r.verdict == 'filling' %}last fill {{ r.idle_s|span }} ago{% endif %}{% if r.verdict == 'filling' and r.unit_profit is not none %} · {% endif %}{% if r.unit_profit is not none %}<span class="{{ 'neg' if r.unit_profit < params.min_unit_profit }}">{{ r.unit_profit|signed }}</span> ea after tax{% endif %}</span>
+  {%- endif %}
+  {{- ask_fact(r) }}
+  {%- if r.probable_fill %}
+  <details class="ev"><summary>Evidence <svg class="i" aria-hidden="true"><use href="#i-chev"/></svg></summary><ul>
+    {%- if r.probable_fill.crossing is not none %}<li>{{ r.probable_fill.crossing|gp }} traded through {{ r.price|gp }} since {{ r.probable_fill.since_ts|ts }}; at your usual {{ (r.probable_fill.capture * 100)|round|int }}% share that covers {{ (r.probable_fill.capture * r.probable_fill.crossing)|round|int|gp }} of {{ r.probable_fill.remaining|gp }} left.</li>
+    {%- else %}<li>Market data since {{ r.probable_fill.since_ts|ts }} is incomplete.</li>{% endif %}
+    {%- if keep_note %}<li>{{ keep_note }}</li>{% endif %}
+    {%- for reason in r.reasons %}<li>{{ reason }}</li>{% endfor %}</ul></details>
+  {%- elif r.reasons or keep_note %}
+  <details class="ev"><summary>Why <svg class="i" aria-hidden="true"><use href="#i-chev"/></svg></summary><ul>{% if keep_note %}<li>{{ keep_note }}</li>{% endif %}{% for reason in r.reasons %}<li>{{ reason }}</li>{% endfor %}</ul></details>
+  {%- endif %}
+{%- endif %}
+{%- if r.kind == 'held' and not inventory_stale %}{{ keep_checkbox(r) }}<button type="button" class="linkish" hx-post="/holdings/{{ r.item_id }}/dismiss" hx-vals='{"qty": "{{ r.qty }}"}' title="Keep {{ r.name }} off this list until its quantity changes">Not selling</button>{% endif %}
+{%- endmacro %}
+{#- Whether buyers are paying an open sell's ask, from the evidence its call reads (trade_log:
+    ask_paid_at, ask_watch_from): facts only, beside whatever the call says (r68 U5). -#}
+{%- macro ask_fact(r) %}
+{%- if r.kind == 'slot' and r.side == 'sell' and r.ask_watch_from is not none and not market.stale %}
+<span class="act-m ask-fact">
+{%- if r.ask_paid_at is not none %}Buyers paid ≥ your ask <span data-since="{{ r.ask_paid_at }}">{{ (now - r.ask_paid_at)|ago }}</span> ago
+{%- elif r.ask_watch_from == r.opened_max_ts %}No buyer seen at your ask for <span data-since="{{ r.ask_watch_from }}">{{ (now - r.ask_watch_from)|ago }}</span>
+{%- else %}No buyer seen at your ask in the last {{ r.ask_window_s|span }}{% endif %}</span>
+{%- endif %}
+{%- endmacro %}
+{#- On every row of the owner's own units, in every state: what recovers their cost, and where the
+    market is (the 15-min price, else the last instant-buy and its age). -#}
+{%- macro owned_prices(r, trades) %}
+{%- set be = r.break_even if r.kind == 'held' else r.owned_break_even %}
+{%- set t = trades.get(r.item_id) %}
+{%- if be is not none %}<span class="sub" title="The price that gets your cost back after the 2% tax">break-even {{ be|gp }}</span>
+{%- elif r.kind != 'held' %}<span class="sub">cost unknown</span>{% endif %}
+<span class="sub" title="The 15-min price: 1 gp under the median instant-buy of the last 15 minutes">{% if r.market_15m is not none %}market {{ r.market_15m|gp }}{% elif t and t.high is not none %}last buy {{ t.high|gp }}, {{ (now - t.high_time)|ago }} ago{% else %}no trades lately{% endif %}</span>
+{%- endmacro %}
+{%- set slots_used = actions|selectattr('kind', 'equalto', 'slot')|list %}
+{%- set plans = holdings.hold_plans if holdings and holdings.hold_plans else [] %}
+{%- set trades = last_trades((actions + plans)|map(attribute='item_id')) %}
+{%- set to_list = actions|selectattr('kind', 'equalto', 'held')|selectattr('needs')|list %}
+<section class="panel" id="sell" data-section="sell"{% if buy_snapshot_pending %} data-buy-snapshot-pending="1"{% endif %}{% if budget.source == 'live' and not sell_verified %} data-budget="{{ budget.amount }}" data-slots="{{ budget.slots }}"{% endif %} data-game-at="{{ ge.saved_at if ge else 0 }}" data-market-at="{{ market.newest_ts or 0 }}" data-actions="{{ action_count }}"{% if sell_verified %} data-sell-verified="1"{% endif %} hx-get="/flip/section/sell{{ qs }}" hx-trigger="cockpit-refresh" hx-swap="morph:outerHTML" hx-ext="morph" aria-labelledby="sell-h">
+  <div class="ph"><h2 id="sell-h">Sell &amp; offers</h2>{{ updating_marker('sell') }}
+    <p class="sum">{% if sell_pending %}
+    {%- elif not ge %}<a href="/connect">GE Bridge is not linked</a>
+    {%- elif not ge.fresh %}Last seen <b title="{{ ge.saved_at|ts }}">{{ (now - ge.saved_at)|span }}</b> ago · <b>{{ slots_used|length }}</b> offer{{ '' if slots_used|length == 1 else 's' }} open · fills since then are estimates
+    {%- else %}<b>{{ slots_used|length }} of 8</b> slots{% if to_list %} · <b>{{ to_list|length }}</b> item{{ '' if to_list|length == 1 else 's' }} to list{% endif %}{% if action_count %} · <b>{{ action_count }}</b> need{{ 's' if action_count == 1 else '' }} you{% endif %}{% endif %}{% if near_high %} · <b id="near-high-count">{{ near_high }}</b> of your items near {{ 'its' if near_high == 1 else 'their' }} day high{% endif %}</p>
+    {% call help('Sell & offers') %}<p>Your 8 GE slots and carried items update when GE Bridge sends a new save. Each row has one next step: copy the number and enter it in the GE. Offers are tracked automatically; nothing here places or cancels anything.</p><p>Last trades are the most recent instant-sell and instant-buy for the item on the OSRS Wiki price feed, with how long ago each happened: what someone sold or bought at once, not an offer you can take. They update as new prices arrive and turn amber once older than 15 minutes; a dash means none is on record.</p><p>Break-even and profit are after the 2% GE tax. Items whose buy GE Bridge never saw have no known cost, so no profit is claimed for them.</p>{% if near_high %}<p><b>Near day high:</b> the 15-minute instant-buy price is in the top tenth of the last 24 hours' hourly range. A fact, not a call: in replays, selling at the instant-sell price then lost, and holding out for a higher ask paid only while the slot had nothing better to do.</p>{% endif %}{% endcall %}
+  </div>
+  {{ watch_group(plans, true, trades, now, query=query) if plans }}
+  {%- if actions %}
+  <table class="grid board">
+    <thead><tr><th class="slot-no"><span class="sr">GE slot</span>#</th><th>Side</th><th>Item</th><th>Filled</th><th class="n">Price</th><th class="n">Age</th><th>Last trades</th><th>Status</th><th>Next step</th></tr></thead>
+    {%- for r in actions %}
+    <tbody id="{{ r.key }}"><tr{% if r.kind == 'slot' %} id="{{ r.key }}-item-{{ r.item_id }}"{% endif %}{% if r.needs and ge and ge.fresh and ge.logged_in %} data-next="sell"{% endif %} class="{{ 'needs' if r.needs }}{{ ' collect' if r.verdict in ('buy_complete', 'sell_complete') or (r.probable_fill and r.probable_fill.estimate == 'likely_filled') }}" data-verdict="{{ r.verdict if r.kind == 'slot' else 'held' }}">
+      <td class="slot-no" title="{{ 'GE slot ' ~ (r.slot + 1) if r.kind == 'slot' else 'Carried, not in a GE slot' }}">{{ r.slot + 1 if r.kind == 'slot' else '·' }}</td>
+      <td class="c-side"><span class="side {{ 'HELD' if r.kind == 'held' else r.side|upper }}">{{ 'Held' if r.kind == 'held' else r.side|capitalize }}</span></td>
+      <td class="c-item">{{ item_pic(r.item_id, item_url) }}<a class="name" href="{{ flip_item_href(r.item_id, query, r.key ~ '-item-' ~ r.item_id if r.kind == 'slot' else r.key) }}">{{ r.name }}</a>
+        {%- if r.kind == 'held' %}{% for f in r.flags if f != 'unknown_cost' %} <span class="tag risk">{{ {'partial_cost': 'some costs unknown', 'possibly_sold': 'may have sold', 'in_buy_slot': 'in a buy slot'}[f] }}</span>{% endfor %}{% endif %}
+        {%- if r.relative %} {{ flag_tags([r.relative]) }}{% endif %}
+        {%- if r.day and r.day.near_high %} <span class="tag good" title="Instant-buy price now (15-min) {{ r.day.now|gp }}; the last 24 hourly instant-buy averages ran {{ r.day.low|gp }}–{{ r.day.high|gp }}">{% if r.day.now >= r.day.high %}at day high: {{ r.day.now|gp }}{% else %}near day high: {{ r.day.now|gp }} of {{ r.day.high|gp }}{% endif %}</span>{% endif %}</td>
+      <td class="c-prog">{% if r.kind == 'held' %}<span class="prog-t"><b>{{ r.qty|gp }}</b> carried{% if r.listed_qty %} · {{ r.listed_qty|gp }} listed{% endif %}</span>
+        {%- else %}<div class="prog"><div class="bar{{ ' full' if r.filled == r.qty }}" role="progressbar" aria-label="Filled" aria-valuemin="0" aria-valuemax="{{ r.qty }}" aria-valuenow="{{ r.filled }}"><i style="width:{{ (100 * r.filled / r.qty)|round(1) if r.qty else 0 }}%"></i></div><span class="prog-t"><b>{{ r.filled|gp }}</b> / {{ r.qty|gp }}</span></div>{% endif %}</td>
+      <td class="c-price n">{% if r.kind == 'held' %}{% if r.avg_cost is not none %}<span class="muted">avg</span> {{ r.avg_cost|gp }}{% else %}<span class="muted">cost unknown</span>{% endif %}{% else %}@ {{ r.price|gp }}{% endif %}
+        {%- if r.kind == 'held' or (r.owned and not r.bond_purchase) %}{{ owned_prices(r, trades) }}{% endif %}</td>
+      {#- An open offer's age counts up live; with P1's bid life set, an empty bid turns amber when
+          its life ends (verdict.life_ends_at), the second its call becomes Timed out. -#}
+      {%- set resting = r.kind == 'slot' and r.verdict not in ('buy_complete', 'sell_complete') and r.opened_max_ts is not none %}
+      {%- set patience = resting and not r.filled and r.life_ends_at is not none and not market.stale %}
+      <td class="c-age n muted">{% if resting %}<span data-since="{{ r.opened_max_ts }}"{% if patience %} data-patience-at="{{ r.life_ends_at }}"{% if now >= r.life_ends_at %} data-past{% endif %}{% endif %}>{{ (now - r.opened_max_ts)|ago }}</span>{% else %}{{ r.age_s|span if r.age_s is not none else '–' }}{% endif %}</td>
+      <td class="c-mkt">{{ last_trade(r.item_id, trades, now) }}</td>
+      <td class="c-verdict">{{ status(r) }}</td>
+      <td class="c-act"><div class="act">{{ step(r) }}</div></td>
+    </tr></tbody>
+    {%- endfor %}
+  </table>
+  {%- elif sell_pending %}
+  <p class="empty" data-placeholder>Updating your inventory and offers…</p>
+  {%- elif ge and not holdings.hold_plans %}
+  <p class="empty">No offers in your GE slots and nothing carried to sell.</p>
+  {%- endif %}
+  {{ watch_group(plans, false, trades, now, query=query) if plans }}
+  {%- set idle = namespace(gp=0, n=0) %}
+  {%- for r in slots_used if r.side == 'buy' and r.verdict == 'dead' and not r.probable_fill %}{% set idle.gp = idle.gp + r.price * r.remaining %}{% set idle.n = idle.n + 1 %}{% endfor %}
+  {%- if idle.n %}
+  <p class="empty small muted" id="idle-bids"><span title="{{ idle.gp|gp }} gp">{{ idle.gp|gpk }}</span> gp idle in {{ idle.n }} bid{{ '' if idle.n == 1 else 's' }} with no fill for 15+ min</p>
+  {%- endif %}
+  {#- Stretches GE Bridge's log may have missed trades in (bridge_views.log_gaps), newest first. -#}
+  {%- if log_gaps %}{% set g = log_gaps[0] %}
+  <p class="empty small" id="log-gaps">{% if g.missed %}GE Bridge missed some trades between {{ g.start|day_clock }} and {{ g.end|day_clock }}{% else %}GE Bridge stopped without a logout between {{ g.start|day_clock }} and {{ g.end|day_clock }}: trades then may be missing{% endif %}{% if log_gaps|length > 1 %} ({{ log_gaps|length - 1 }} more in the last day){% endif %}.</p>
+  {%- endif %}
+  {#- Units taken off the GE that wait for buyers at their ask (Params.bank_relist). -#}
+  {%- if holdings and holdings.banked %}
+  <div class="holding-watches small" id="banked-lots">
+    <details><summary class="muted">{{ holdings.banked|length }} item{{ '' if holdings.banked|length == 1 else 's' }} off the GE, waiting for buyers</summary>
+      <ul>
+        {%- for r in holdings.banked %}
+        <li><span>{{ r.name }} × {{ r.qty|gp }} <span class="muted">· relists at {{ r.banked.ask|gp }} · {{ r.banked.reasons[0] }}</span></span></li>
+        {%- endfor %}
+      </ul>
+    </details>
+  </div>
+  {%- endif %}
+  {%- if holdings and holdings.leftovers %}
+  {%- set small = namespace(gp=0) %}{% for r in holdings.leftovers %}{% set small.gp = small.gp + r.qty * r.market_ask %}{% endfor %}
+  <p class="empty small muted" id="leftovers"><span>{{ holdings.leftovers|length }} small leftover{{ '' if holdings.leftovers|length == 1 else 's' }} worth <span title="{{ small.gp|gp }} gp at market">{{ small.gp|gpk }}</span> in total: {% for r in holdings.leftovers %}{{ r.name }} ×{{ r.qty|gp }}{{ ', ' if not loop.last }}{% endfor %}</span></p>
+  {%- endif %}
+  {#- Bought units the app can't place (not carried, listed, in a buy slot or in the last seen
+      bank), each forgettable, and the forgets so far, each restorable. -#}
+  {%- set gone_n = holdings.not_carried if holdings and holdings.not_carried else 0 %}
+  {%- set forgot = holdings.forgotten if holdings and holdings.forgotten else [] %}
+  {%- if gone_n or forgot %}
+  <div class="holding-watches small" id="gone-buys">
+    {%- if gone_n %}
+    <details id="gone-list"><summary class="muted">{{ gone_n }} tracked buy{{ '' if gone_n == 1 else 's' }} no longer in inventory</summary>
+      <p class="muted">Bought, then not carried, listed, in a buy slot or in your last seen bank. Forget what you sold or used while the app did not see it: it leaves your unsold stock with no profit or loss, and Restore brings it back.</p>
+      <ul>
+        {%- for g in holdings.gone_rows %}
+        <li><span>{{ g.name }} × {{ g.qty|gp }}{% if g.cost_gp is not none %} <span class="muted">· <span title="{{ g.cost_gp|gp }} gp">{{ g.cost_gp|gpk }}</span> at cost{% if g.cost_qty < g.qty %} for {{ g.cost_qty|gp }}{% endif %}</span>{% else %} <span class="muted">· cost unknown</span>{% endif %}</span>
+          {%- if ge and ge.inventory_known %}<span class="watch-actions"><button type="button" class="linkish" hx-post="/holdings/forget-gone" hx-vals='{"item": "{{ g.item_id }}"}' aria-label="Forget {{ g.name }}">Forget</button></span>{% endif %}</li>
+        {%- endfor %}
+      </ul>
+      {%- if ge and ge.inventory_known %}
+      <p><button type="button" class="linkish" hx-post="/holdings/forget-gone">Forget all {{ gone_n }}</button></p>
+      {%- else %}
+      <p class="muted">Log in so your inventory is current to forget any of them.</p>
+      {%- endif %}
+    </details>
+    {%- endif %}
+    {%- if forgot %}
+    <details id="forgotten-list"><summary class="muted">{{ forgot|length }} forgotten</summary>
+      <ul>
+        {%- for f in forgot %}
+        <li><span>{{ f.name }} × {{ f.dropped|gp }}{% if f.cost_gp %} <span class="muted">· <span title="{{ f.cost_gp|gp }} gp">{{ f.cost_gp|gpk }}</span> at cost</span>{% endif %} <span class="muted">· forgotten {{ (now - f.t_ms // 1000)|ago }} ago</span></span>
+          <span class="watch-actions"><button type="button" class="linkish" hx-post="/holdings/forgotten/restore" hx-vals='{"item": "{{ f.item_id }}", "t": "{{ f.t_ms }}"}' aria-label="Restore {{ f.name }}">Restore</button></span></li>
+        {%- endfor %}
+      </ul>
+    </details>
+    {%- endif %}
+  </div>
+  {%- endif %}
+  {%- if fu_sells %}
+  <details class="sub-panel" id="snapshot-sells"><summary class="ph"><h2>Flipping Utilities buys</h2><p class="sum"><b>{{ fu_sells|length }}</b> to check for selling</p><svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
+    <div class="scroll"><table>
+      <thead><tr><th>Item</th><th class="n">Bought</th><th class="n">Avg buy</th><th class="n">Break-even</th><th class="n">Sell at</th></tr></thead>
+      <tbody>{% for r in fu_sells %}<tr><td>{{ r.slot.name }}</td><td class="n">{{ r.slot.filled|gp }}</td><td class="n">{{ r.slot.price|gp }}</td><td class="n">{{ r.advice.break_even|gp }}</td><td class="n">{% if r.advice.suggested_ask is not none %}{{ r.advice.suggested_ask|gp }}{% if r.advice.verdict in ('hold', 'cut') %} <span class="tag risk">{{ r.advice.verdict }}</span>{% endif %}{% else %}–{% endif %}</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </details>
+  {%- endif %}
+</section>

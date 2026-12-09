@@ -1,0 +1,11 @@
+[Unit]
+Description=Snapshot the shared GE market for the native paper trial
+
+[Service]
+Type=oneshot
+UMask=0077
+Nice=10
+IOSchedulingClass=idle
+CPUAffinity=11
+TimeoutStartSec=300
+ExecStart=/usr/bin/python3 -I -B %h/.local/share/ge-advisor/ml/market-checkpoint-runtime/market_checkpoint.py capture

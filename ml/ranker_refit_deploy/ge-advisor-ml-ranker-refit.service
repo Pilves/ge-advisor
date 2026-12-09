@@ -1,0 +1,17 @@
+[Unit]
+Description=GE Advisor bounded offline November 11 warm-ranker refit
+
+[Service]
+Type=exec
+WorkingDirectory=%h/.local/share/ge-advisor/dev/research/r35/ranker-refit/runtime
+ExecStart=%h/.local/share/ge-advisor/dev/research/r35/ml-work/.venv/bin/python -uB -m ml.ranker_refit_watch
+Environment=OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+Environment=PYTHONPATH=%h/.local/share/ge-advisor/dev/research/r35/ranker-refit/runtime/src
+Environment=TMPDIR=%h/.local/share/ge-advisor/dev/research/r35/ranker-refit/tmp
+Nice=12
+CPUAffinity=7
+Restart=on-failure
+RestartSec=5min
+
+[Install]
+WantedBy=default.target

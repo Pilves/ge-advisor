@@ -1,0 +1,17 @@
+<section class="panel next-panel" id="start" aria-labelledby="start-h"{% if ge %} hidden{% endif %}>
+  <div class="ph"><h2 id="start-h">Connect your game in three steps</h2></div>
+  <ol class="start-steps">
+    <li><img src="/static/onboarding/step-1-install.png" alt="" width="480" height="270"><strong>Install GE Bridge</strong><p>Open the Plugin Hub in RuneLite and install GE Bridge.</p></li>
+    <li><img src="/static/onboarding/step-2-connect.png" alt="" width="480" height="270"><strong>Connect this PC</strong><p>On the PC running RuneLite, open <a href="/connect">Connect</a> and select the plugin folder.</p></li>
+    <li><img src="/static/onboarding/step-3-return.png" alt="" width="480" height="270"><strong>Open your Grand Exchange</strong><p>Log in and open the exchange. Your offers will appear here when they sync.</p></li>
+  </ol>
+</section>
+<section class="panel next-panel" id="todo" aria-labelledby="todo-h" hidden>
+  <div class="ph">
+    <h2 id="todo-h">Do this next</h2>
+    <p class="sum todo-copy-hint">Select a price or quantity to copy it.</p>
+    <span class="tail"><button type="button" class="linkish" id="slot-alerts" aria-pressed="{{ 'true' if slot_alerts else 'false' }}" title="A sound and a browser notification when an offer completes or a slot frees, with the next pick">Alerts {{ 'on' if slot_alerts else 'off' }}</button></span>
+  </div>
+  <ol class="todos"></ol>
+  <div class="todo-empty" hidden><img src="/static/onboarding/empty-all-done.png" alt="" width="96" height="54"><p></p></div>
+</section>

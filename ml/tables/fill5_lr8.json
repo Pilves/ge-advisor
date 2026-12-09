@@ -1,0 +1,58 @@
+{
+ "model": "fill5_lr8",
+ "version": "r22-owner1117",
+ "description": "R22's T2 LR8: P(first fill within 5 min) of a resting bid, a logistic on 8 standardised terms, z = clip((x - mean) / sd, -4, 4), 0 when x is missing. Fitted on 400K synthetic market bids before 11-17 12:00Z (label: a later 5m instant-sell average at or under the bid, which under-counts fills near the touch; R22 measured the level too low for the owner's bids).",
+ "fitted_on": "2026-11-10T12:20Z/2026-11-17T11:55Z",
+ "intercept": -1.0775007501924347,
+ "terms": [
+  {
+   "feature": "log_cross",
+   "mean": 1.454952483928447,
+   "sd": 1.2451605902447682,
+   "coef": 1.2176937820708809
+  },
+  {
+   "feature": "nbuck_low12",
+   "mean": 6.947035,
+   "sd": 3.572818442260123,
+   "coef": 0.6415324004149704
+  },
+  {
+   "feature": "liq",
+   "mean": 1.9158734828369821,
+   "sd": 1.1312341214425659,
+   "coef": -0.5741904401228194
+  },
+  {
+   "feature": "log_touch",
+   "mean": 1.4970230940942233,
+   "sd": 1.1142791477843599,
+   "coef": -0.440800859586055
+  },
+  {
+   "feature": "pos_new_bp",
+   "mean": 14.847391287889932,
+   "sd": 127.96807252539115,
+   "coef": 0.1888166828801257
+  },
+  {
+   "feature": "since_low",
+   "mean": 1.158305,
+   "sd": 2.0466826816216526,
+   "coef": -0.15821547359081034
+  },
+  {
+   "feature": "dev24h",
+   "mean": -0.01731513458667202,
+   "sd": 0.2758708602346342,
+   "coef": 0.14804953491318332
+  },
+  {
+   "feature": "log_bid",
+   "mean": 3.611421312363463,
+   "sd": 1.5884092357895918,
+   "coef": -0.09525620128115556
+  }
+ ],
+ "source": "research/r22: t2_model.py lr8_fit, owner check (OWNER_FROM, random_state=2)"
+}

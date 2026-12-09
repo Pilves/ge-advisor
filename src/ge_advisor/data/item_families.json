@@ -1,0 +1,464 @@
+[
+  {
+    "name": "Prayer potion",
+    "kind": "dose",
+    "conversions": [
+      {"from": "any dose", "to": "any dose", "free": true, "reversible": true, "how": "decanting (Bob Barter at the Grand Exchange)"}
+    ],
+    "items": [
+      {"id": 2434, "name": "Prayer potion(4)", "variant": "(4)", "doses": 4},
+      {"id": 139, "name": "Prayer potion(3)", "variant": "(3)", "doses": 3},
+      {"id": 141, "name": "Prayer potion(2)", "variant": "(2)", "doses": 2},
+      {"id": 143, "name": "Prayer potion(1)", "variant": "(1)", "doses": 1}
+    ],
+    "pairs": [[139, 2434], [141, 2434], [143, 2434]]
+  },
+  {
+    "name": "Super attack",
+    "kind": "dose",
+    "conversions": [
+      {"from": "any dose", "to": "any dose", "free": true, "reversible": true, "how": "decanting (Bob Barter at the Grand Exchange)"}
+    ],
+    "items": [
+      {"id": 2436, "name": "Super attack(4)", "variant": "(4)", "doses": 4},
+      {"id": 145, "name": "Super attack(3)", "variant": "(3)", "doses": 3},
+      {"id": 147, "name": "Super attack(2)", "variant": "(2)", "doses": 2},
+      {"id": 149, "name": "Super attack(1)", "variant": "(1)", "doses": 1}
+    ],
+    "pairs": [[145, 2436]]
+  },
+  {
+    "name": "Super strength",
+    "kind": "dose",
+    "conversions": [
+      {"from": "any dose", "to": "any dose", "free": true, "reversible": true, "how": "decanting (Bob Barter at the Grand Exchange)"}
+    ],
+    "items": [
+      {"id": 2440, "name": "Super strength(4)", "variant": "(4)", "doses": 4},
+      {"id": 157, "name": "Super strength(3)", "variant": "(3)", "doses": 3},
+      {"id": 159, "name": "Super strength(2)", "variant": "(2)", "doses": 2},
+      {"id": 161, "name": "Super strength(1)", "variant": "(1)", "doses": 1}
+    ],
+    "pairs": [[157, 2440]]
+  },
+  {
+    "name": "Super defence",
+    "kind": "dose",
+    "conversions": [
+      {"from": "any dose", "to": "any dose", "free": true, "reversible": true, "how": "decanting (Bob Barter at the Grand Exchange)"}
+    ],
+    "items": [
+      {"id": 2442, "name": "Super defence(4)", "variant": "(4)", "doses": 4},
+      {"id": 163, "name": "Super defence(3)", "variant": "(3)", "doses": 3},
+      {"id": 165, "name": "Super defence(2)", "variant": "(2)", "doses": 2},
+      {"id": 167, "name": "Super defence(1)", "variant": "(1)", "doses": 1}
+    ],
+    "pairs": [[163, 2442]]
+  },
+  {
+    "name": "Ranging potion",
+    "kind": "dose",
+    "conversions": [
+      {"from": "any dose", "to": "any dose", "free": true, "reversible": true, "how": "decanting (Bob Barter at the Grand Exchange)"}
+    ],
+    "items": [
+      {"id": 2444, "name": "Ranging potion(4)", "variant": "(4)", "doses": 4},
+      {"id": 169, "name": "Ranging potion(3)", "variant": "(3)", "doses": 3},
+      {"id": 171, "name": "Ranging potion(2)", "variant": "(2)", "doses": 2},
+      {"id": 173, "name": "Ranging potion(1)", "variant": "(1)", "doses": 1}
+    ],
+    "pairs": [[169, 2444]]
+  },
+  {
+    "name": "Antifire potion",
+    "kind": "dose",
+    "conversions": [
+      {"from": "any dose", "to": "any dose", "free": true, "reversible": true, "how": "decanting (Bob Barter at the Grand Exchange)"}
+    ],
+    "items": [
+      {"id": 2452, "name": "Antifire potion(4)", "variant": "(4)", "doses": 4},
+      {"id": 2454, "name": "Antifire potion(3)", "variant": "(3)", "doses": 3},
+      {"id": 2456, "name": "Antifire potion(2)", "variant": "(2)", "doses": 2},
+      {"id": 2458, "name": "Antifire potion(1)", "variant": "(1)", "doses": 1}
+    ],
+    "pairs": [[2454, 2452]]
+  },
+  {
+    "name": "Super energy",
+    "kind": "dose",
+    "conversions": [
+      {"from": "any dose", "to": "any dose", "free": true, "reversible": true, "how": "decanting (Bob Barter at the Grand Exchange)"}
+    ],
+    "items": [
+      {"id": 3016, "name": "Super energy(4)", "variant": "(4)", "doses": 4},
+      {"id": 3018, "name": "Super energy(3)", "variant": "(3)", "doses": 3},
+      {"id": 3020, "name": "Super energy(2)", "variant": "(2)", "doses": 2},
+      {"id": 3022, "name": "Super energy(1)", "variant": "(1)", "doses": 1}
+    ],
+    "pairs": [[3018, 3016]]
+  },
+  {
+    "name": "Super restore",
+    "kind": "dose",
+    "conversions": [
+      {"from": "any dose", "to": "any dose", "free": true, "reversible": true, "how": "decanting (Bob Barter at the Grand Exchange)"}
+    ],
+    "items": [
+      {"id": 3024, "name": "Super restore(4)", "variant": "(4)", "doses": 4},
+      {"id": 3026, "name": "Super restore(3)", "variant": "(3)", "doses": 3},
+      {"id": 3028, "name": "Super restore(2)", "variant": "(2)", "doses": 2},
+      {"id": 3030, "name": "Super restore(1)", "variant": "(1)", "doses": 1}
+    ],
+    "pairs": [[3026, 3024]]
+  },
+  {
+    "name": "Antidote++",
+    "kind": "dose",
+    "conversions": [
+      {"from": "any dose", "to": "any dose", "free": true, "reversible": true, "how": "decanting (Bob Barter at the Grand Exchange)"}
+    ],
+    "items": [
+      {"id": 5952, "name": "Antidote++(4)", "variant": "(4)", "doses": 4},
+      {"id": 5954, "name": "Antidote++(3)", "variant": "(3)", "doses": 3},
+      {"id": 5956, "name": "Antidote++(2)", "variant": "(2)", "doses": 2},
+      {"id": 5958, "name": "Antidote++(1)", "variant": "(1)", "doses": 1}
+    ],
+    "pairs": [[5954, 5952]]
+  },
+  {
+    "name": "Saradomin brew",
+    "kind": "dose",
+    "conversions": [
+      {"from": "any dose", "to": "any dose", "free": true, "reversible": true, "how": "decanting (Bob Barter at the Grand Exchange)"}
+    ],
+    "items": [
+      {"id": 6685, "name": "Saradomin brew(4)", "variant": "(4)", "doses": 4},
+      {"id": 6687, "name": "Saradomin brew(3)", "variant": "(3)", "doses": 3},
+      {"id": 6689, "name": "Saradomin brew(2)", "variant": "(2)", "doses": 2},
+      {"id": 6691, "name": "Saradomin brew(1)", "variant": "(1)", "doses": 1}
+    ],
+    "pairs": [[6687, 6685]]
+  },
+  {
+    "name": "Stamina potion",
+    "kind": "dose",
+    "conversions": [
+      {"from": "any dose", "to": "any dose", "free": true, "reversible": true, "how": "decanting (Bob Barter at the Grand Exchange)"}
+    ],
+    "items": [
+      {"id": 12625, "name": "Stamina potion(4)", "variant": "(4)", "doses": 4},
+      {"id": 12627, "name": "Stamina potion(3)", "variant": "(3)", "doses": 3},
+      {"id": 12629, "name": "Stamina potion(2)", "variant": "(2)", "doses": 2},
+      {"id": 12631, "name": "Stamina potion(1)", "variant": "(1)", "doses": 1}
+    ],
+    "pairs": [[12627, 12625], [12631, 12625]]
+  },
+  {
+    "name": "Super combat potion",
+    "kind": "dose",
+    "conversions": [
+      {"from": "any dose", "to": "any dose", "free": true, "reversible": true, "how": "decanting (Bob Barter at the Grand Exchange)"}
+    ],
+    "items": [
+      {"id": 12695, "name": "Super combat potion(4)", "variant": "(4)", "doses": 4},
+      {"id": 12697, "name": "Super combat potion(3)", "variant": "(3)", "doses": 3},
+      {"id": 12699, "name": "Super combat potion(2)", "variant": "(2)", "doses": 2},
+      {"id": 12701, "name": "Super combat potion(1)", "variant": "(1)", "doses": 1}
+    ],
+    "pairs": [[12697, 12695], [12699, 12695], [12701, 12695]]
+  },
+  {
+    "name": "Anti-venom+",
+    "kind": "dose",
+    "conversions": [
+      {"from": "any dose", "to": "any dose", "free": true, "reversible": true, "how": "decanting (Bob Barter at the Grand Exchange)"}
+    ],
+    "items": [
+      {"id": 12913, "name": "Anti-venom+(4)", "variant": "(4)", "doses": 4},
+      {"id": 12915, "name": "Anti-venom+(3)", "variant": "(3)", "doses": 3},
+      {"id": 12917, "name": "Anti-venom+(2)", "variant": "(2)", "doses": 2},
+      {"id": 12919, "name": "Anti-venom+(1)", "variant": "(1)", "doses": 1}
+    ],
+    "pairs": [[12915, 12913], [12919, 12913]]
+  },
+  {
+    "name": "Extended super antifire",
+    "kind": "dose",
+    "conversions": [
+      {"from": "any dose", "to": "any dose", "free": true, "reversible": true, "how": "decanting (Bob Barter at the Grand Exchange)"}
+    ],
+    "items": [
+      {"id": 22209, "name": "Extended super antifire(4)", "variant": "(4)", "doses": 4},
+      {"id": 22212, "name": "Extended super antifire(3)", "variant": "(3)", "doses": 3},
+      {"id": 22215, "name": "Extended super antifire(2)", "variant": "(2)", "doses": 2},
+      {"id": 22218, "name": "Extended super antifire(1)", "variant": "(1)", "doses": 1}
+    ],
+    "pairs": [[22212, 22209]]
+  },
+  {
+    "name": "Bastion potion",
+    "kind": "dose",
+    "conversions": [
+      {"from": "any dose", "to": "any dose", "free": true, "reversible": true, "how": "decanting (Bob Barter at the Grand Exchange)"}
+    ],
+    "items": [
+      {"id": 22461, "name": "Bastion potion(4)", "variant": "(4)", "doses": 4},
+      {"id": 22464, "name": "Bastion potion(3)", "variant": "(3)", "doses": 3},
+      {"id": 22467, "name": "Bastion potion(2)", "variant": "(2)", "doses": 2},
+      {"id": 22470, "name": "Bastion potion(1)", "variant": "(1)", "doses": 1}
+    ],
+    "pairs": [[22464, 22461]]
+  },
+  {
+    "name": "Divine super combat potion",
+    "kind": "dose",
+    "conversions": [
+      {"from": "any dose", "to": "any dose", "free": true, "reversible": true, "how": "decanting (Bob Barter at the Grand Exchange)"}
+    ],
+    "items": [
+      {"id": 23685, "name": "Divine super combat potion(4)", "variant": "(4)", "doses": 4},
+      {"id": 23688, "name": "Divine super combat potion(3)", "variant": "(3)", "doses": 3},
+      {"id": 23691, "name": "Divine super combat potion(2)", "variant": "(2)", "doses": 2},
+      {"id": 23694, "name": "Divine super combat potion(1)", "variant": "(1)", "doses": 1}
+    ],
+    "pairs": [[23688, 23685], [23691, 23685], [23694, 23685]]
+  },
+  {
+    "name": "Divine ranging potion",
+    "kind": "dose",
+    "conversions": [
+      {"from": "any dose", "to": "any dose", "free": true, "reversible": true, "how": "decanting (Bob Barter at the Grand Exchange)"}
+    ],
+    "items": [
+      {"id": 23733, "name": "Divine ranging potion(4)", "variant": "(4)", "doses": 4},
+      {"id": 23736, "name": "Divine ranging potion(3)", "variant": "(3)", "doses": 3},
+      {"id": 23739, "name": "Divine ranging potion(2)", "variant": "(2)", "doses": 2},
+      {"id": 23742, "name": "Divine ranging potion(1)", "variant": "(1)", "doses": 1}
+    ],
+    "pairs": [[23736, 23733], [23742, 23733]]
+  },
+  {
+    "name": "Extended anti-venom+",
+    "kind": "dose",
+    "conversions": [
+      {"from": "any dose", "to": "any dose", "free": true, "reversible": true, "how": "decanting (Bob Barter at the Grand Exchange)"}
+    ],
+    "items": [
+      {"id": 29824, "name": "Extended anti-venom+(4)", "variant": "(4)", "doses": 4},
+      {"id": 29827, "name": "Extended anti-venom+(3)", "variant": "(3)", "doses": 3},
+      {"id": 29830, "name": "Extended anti-venom+(2)", "variant": "(2)", "doses": 2},
+      {"id": 29833, "name": "Extended anti-venom+(1)", "variant": "(1)", "doses": 1}
+    ],
+    "pairs": [[29827, 29824], [29833, 29824]]
+  },
+  {
+    "name": "Prayer regeneration potion",
+    "kind": "dose",
+    "conversions": [
+      {"from": "any dose", "to": "any dose", "free": true, "reversible": true, "how": "decanting (Bob Barter at the Grand Exchange)"}
+    ],
+    "items": [
+      {"id": 30125, "name": "Prayer regeneration potion(4)", "variant": "(4)", "doses": 4},
+      {"id": 30128, "name": "Prayer regeneration potion(3)", "variant": "(3)", "doses": 3},
+      {"id": 30131, "name": "Prayer regeneration potion(2)", "variant": "(2)", "doses": 2},
+      {"id": 30134, "name": "Prayer regeneration potion(1)", "variant": "(1)", "doses": 1}
+    ],
+    "pairs": [[30134, 30125]]
+  },
+  {
+    "name": "Guam leaf",
+    "kind": "herb",
+    "conversions": [
+      {"from": "grimy", "to": "clean", "free": true, "reversible": false, "how": "cleaning; needs the herb's Herblore level"},
+      {"from": "clean", "to": "unf", "free": false, "reversible": false, "how": "adding a vial of water"}
+    ],
+    "items": [
+      {"id": 199, "name": "Grimy guam leaf", "variant": "grimy"},
+      {"id": 249, "name": "Guam leaf", "variant": "clean"},
+      {"id": 91, "name": "Guam potion (unf)", "variant": "unf"}
+    ],
+    "pairs": [[199, 249], [249, 91]]
+  },
+  {
+    "name": "Marrentill",
+    "kind": "herb",
+    "conversions": [
+      {"from": "grimy", "to": "clean", "free": true, "reversible": false, "how": "cleaning; needs the herb's Herblore level"},
+      {"from": "clean", "to": "unf", "free": false, "reversible": false, "how": "adding a vial of water"}
+    ],
+    "items": [
+      {"id": 201, "name": "Grimy marrentill", "variant": "grimy"},
+      {"id": 251, "name": "Marrentill", "variant": "clean"},
+      {"id": 93, "name": "Marrentill potion (unf)", "variant": "unf"}
+    ],
+    "pairs": [[201, 251]]
+  },
+  {
+    "name": "Tarromin",
+    "kind": "herb",
+    "conversions": [
+      {"from": "grimy", "to": "clean", "free": true, "reversible": false, "how": "cleaning; needs the herb's Herblore level"},
+      {"from": "clean", "to": "unf", "free": false, "reversible": false, "how": "adding a vial of water"}
+    ],
+    "items": [
+      {"id": 203, "name": "Grimy tarromin", "variant": "grimy"},
+      {"id": 253, "name": "Tarromin", "variant": "clean"},
+      {"id": 95, "name": "Tarromin potion (unf)", "variant": "unf"}
+    ],
+    "pairs": [[203, 253], [253, 95]]
+  },
+  {
+    "name": "Harralander",
+    "kind": "herb",
+    "conversions": [
+      {"from": "grimy", "to": "clean", "free": true, "reversible": false, "how": "cleaning; needs the herb's Herblore level"},
+      {"from": "clean", "to": "unf", "free": false, "reversible": false, "how": "adding a vial of water"}
+    ],
+    "items": [
+      {"id": 205, "name": "Grimy harralander", "variant": "grimy"},
+      {"id": 255, "name": "Harralander", "variant": "clean"},
+      {"id": 97, "name": "Harralander potion (unf)", "variant": "unf"}
+    ],
+    "pairs": [[205, 255], [255, 97]]
+  },
+  {
+    "name": "Ranarr weed",
+    "kind": "herb",
+    "conversions": [
+      {"from": "grimy", "to": "clean", "free": true, "reversible": false, "how": "cleaning; needs the herb's Herblore level"},
+      {"from": "clean", "to": "unf", "free": false, "reversible": false, "how": "adding a vial of water"}
+    ],
+    "items": [
+      {"id": 207, "name": "Grimy ranarr weed", "variant": "grimy"},
+      {"id": 257, "name": "Ranarr weed", "variant": "clean"},
+      {"id": 99, "name": "Ranarr potion (unf)", "variant": "unf"}
+    ],
+    "pairs": [[207, 257], [257, 99]]
+  },
+  {
+    "name": "Toadflax",
+    "kind": "herb",
+    "conversions": [
+      {"from": "grimy", "to": "clean", "free": true, "reversible": false, "how": "cleaning; needs the herb's Herblore level"},
+      {"from": "clean", "to": "unf", "free": false, "reversible": false, "how": "adding a vial of water"}
+    ],
+    "items": [
+      {"id": 3049, "name": "Grimy toadflax", "variant": "grimy"},
+      {"id": 2998, "name": "Toadflax", "variant": "clean"},
+      {"id": 3002, "name": "Toadflax potion (unf)", "variant": "unf"}
+    ],
+    "pairs": [[3049, 2998], [2998, 3002]]
+  },
+  {
+    "name": "Irit leaf",
+    "kind": "herb",
+    "conversions": [
+      {"from": "grimy", "to": "clean", "free": true, "reversible": false, "how": "cleaning; needs the herb's Herblore level"},
+      {"from": "clean", "to": "unf", "free": false, "reversible": false, "how": "adding a vial of water"}
+    ],
+    "items": [
+      {"id": 209, "name": "Grimy irit leaf", "variant": "grimy"},
+      {"id": 259, "name": "Irit leaf", "variant": "clean"},
+      {"id": 101, "name": "Irit potion (unf)", "variant": "unf"}
+    ],
+    "pairs": [[209, 259], [259, 101]]
+  },
+  {
+    "name": "Avantoe",
+    "kind": "herb",
+    "conversions": [
+      {"from": "grimy", "to": "clean", "free": true, "reversible": false, "how": "cleaning; needs the herb's Herblore level"},
+      {"from": "clean", "to": "unf", "free": false, "reversible": false, "how": "adding a vial of water"}
+    ],
+    "items": [
+      {"id": 211, "name": "Grimy avantoe", "variant": "grimy"},
+      {"id": 261, "name": "Avantoe", "variant": "clean"},
+      {"id": 103, "name": "Avantoe potion (unf)", "variant": "unf"}
+    ],
+    "pairs": [[211, 261], [261, 103]]
+  },
+  {
+    "name": "Kwuarm",
+    "kind": "herb",
+    "conversions": [
+      {"from": "grimy", "to": "clean", "free": true, "reversible": false, "how": "cleaning; needs the herb's Herblore level"},
+      {"from": "clean", "to": "unf", "free": false, "reversible": false, "how": "adding a vial of water"}
+    ],
+    "items": [
+      {"id": 213, "name": "Grimy kwuarm", "variant": "grimy"},
+      {"id": 263, "name": "Kwuarm", "variant": "clean"},
+      {"id": 105, "name": "Kwuarm potion (unf)", "variant": "unf"}
+    ],
+    "pairs": [[213, 263], [263, 105]]
+  },
+  {
+    "name": "Snapdragon",
+    "kind": "herb",
+    "conversions": [
+      {"from": "grimy", "to": "clean", "free": true, "reversible": false, "how": "cleaning; needs the herb's Herblore level"},
+      {"from": "clean", "to": "unf", "free": false, "reversible": false, "how": "adding a vial of water"}
+    ],
+    "items": [
+      {"id": 3051, "name": "Grimy snapdragon", "variant": "grimy"},
+      {"id": 3000, "name": "Snapdragon", "variant": "clean"},
+      {"id": 3004, "name": "Snapdragon potion (unf)", "variant": "unf"}
+    ],
+    "pairs": [[3051, 3000], [3000, 3004]]
+  },
+  {
+    "name": "Cadantine",
+    "kind": "herb",
+    "conversions": [
+      {"from": "grimy", "to": "clean", "free": true, "reversible": false, "how": "cleaning; needs the herb's Herblore level"},
+      {"from": "clean", "to": "unf", "free": false, "reversible": false, "how": "adding a vial of water"}
+    ],
+    "items": [
+      {"id": 215, "name": "Grimy cadantine", "variant": "grimy"},
+      {"id": 265, "name": "Cadantine", "variant": "clean"},
+      {"id": 107, "name": "Cadantine potion (unf)", "variant": "unf"}
+    ],
+    "pairs": [[215, 265], [265, 107]]
+  },
+  {
+    "name": "Lantadyme",
+    "kind": "herb",
+    "conversions": [
+      {"from": "grimy", "to": "clean", "free": true, "reversible": false, "how": "cleaning; needs the herb's Herblore level"},
+      {"from": "clean", "to": "unf", "free": false, "reversible": false, "how": "adding a vial of water"}
+    ],
+    "items": [
+      {"id": 2485, "name": "Grimy lantadyme", "variant": "grimy"},
+      {"id": 2481, "name": "Lantadyme", "variant": "clean"},
+      {"id": 2483, "name": "Lantadyme potion (unf)", "variant": "unf"}
+    ],
+    "pairs": [[2485, 2481], [2481, 2483]]
+  },
+  {
+    "name": "Dwarf weed",
+    "kind": "herb",
+    "conversions": [
+      {"from": "grimy", "to": "clean", "free": true, "reversible": false, "how": "cleaning; needs the herb's Herblore level"},
+      {"from": "clean", "to": "unf", "free": false, "reversible": false, "how": "adding a vial of water"}
+    ],
+    "items": [
+      {"id": 217, "name": "Grimy dwarf weed", "variant": "grimy"},
+      {"id": 267, "name": "Dwarf weed", "variant": "clean"},
+      {"id": 109, "name": "Dwarf weed potion (unf)", "variant": "unf"}
+    ],
+    "pairs": [[217, 267], [267, 109]]
+  },
+  {
+    "name": "Torstol",
+    "kind": "herb",
+    "conversions": [
+      {"from": "grimy", "to": "clean", "free": true, "reversible": false, "how": "cleaning; needs the herb's Herblore level"},
+      {"from": "clean", "to": "unf", "free": false, "reversible": false, "how": "adding a vial of water"}
+    ],
+    "items": [
+      {"id": 219, "name": "Grimy torstol", "variant": "grimy"},
+      {"id": 269, "name": "Torstol", "variant": "clean"},
+      {"id": 111, "name": "Torstol potion (unf)", "variant": "unf"}
+    ],
+    "pairs": [[219, 269], [269, 111]]
+  }
+]

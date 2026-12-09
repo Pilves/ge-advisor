@@ -1,0 +1,10 @@
+.git
+.venv
+.pytest_cache
+.ruff_cache
+data
+recon
+tests
+__pycache__
+.playwright-cli
+output

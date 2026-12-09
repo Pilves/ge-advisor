@@ -1,0 +1,14 @@
+[Unit]
+Description=Grade four separately funded December pricing wallets using local market backups
+ConditionPathExists=!%h/.local/share/ge-advisor/ml/bank-price-forward-20261216/finished
+
+[Service]
+Type=oneshot
+UMask=0077
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+RestrictAddressFamilies=AF_UNIX
+WorkingDirectory=%h/.local/share/ge-advisor/ml/bank-price-forward-20261216/runtime
+ExecStart=%h/Master/Projects/osrs-flipper/.venv/bin/python -IB %h/.local/share/ge-advisor/ml/bank-price-forward-20261216/runner.py --pricing
+TimeoutStartSec=120min

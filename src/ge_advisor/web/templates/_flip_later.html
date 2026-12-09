@@ -1,0 +1,35 @@
+{#- Everything else, collapsed: buy limits, why items were left out and
+    how the page works. Context: buy_limits, meta, now, params. -#}
+<div class="later">
+  <details class="panel" id="buy-limit-allowances"><summary class="ph"><h2 id="buy-limit-heading">Buy limits</h2><p class="sum"><b>{{ buy_limits|length }}</b> item{{ '' if buy_limits|length == 1 else 's' }} counting down</p><svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
+    {%- if buy_limits %}
+    <p class="small">{{ 'Event log' if buy_limits[0].source == 'events' else 'Slot observations' }}{% if buy_limits[0].source_as_of is not none %} through {{ buy_limits[0].source_as_of|day_clock }}{% endif %}.</p>
+    <table class="grid buy-limits">
+      <thead><tr><th>Item</th><th class="n">Used / limit</th><th class="n">Left</th><th>Next capacity</th></tr></thead>
+      <tbody>{% for limit in buy_limits %}<tr data-limit-item="{{ limit.item_id }}">
+        <td>{{ limit.name }}{% if limit.group_name %} <span class="tag" title="Shared across {{ limit.item_ids|length }} variants">shared</span>{% endif %}</td>
+        <td class="n" data-label="Used / limit" title="{{ limit.observed_qty|gp }} observed">{{ limit.used|gp }} / {{ limit.limit|gp if limit.limit is not none else 'unknown' }}</td>
+        <td class="n" data-label="Left">{% if limit.remaining is none %}–{% elif limit.remaining == 0 %}<b>0</b>{% else %}{{ limit.remaining|gp }}{% endif %}</td>
+        <td data-label="Next capacity">{% if limit.active_observed_buy %}open buy: no fixed release{% elif limit.next_release_at is not none %}+{{ limit.next_release_qty|gp }} at {{ limit.next_release_at|clock }} <span class="muted" data-limit-release-at="{{ limit.next_release_at }}">in {{ (limit.next_release_at - now)|span }}</span>{% else %}–{% endif %}{% if limit.overlap_possible %} <span class="tag" data-overlap title="Evidence may overlap; counted conservatively">uncertain</span>{% endif %}</td>
+      </tr>{% endfor %}</tbody>
+    </table>
+    {%- else %}<p class="empty">No observed buys are counting toward a limit.</p>{% endif %}
+  </details>
+  <details class="panel" id="filter-reasons"><summary class="ph"><h2>Left out</h2><p class="sum"><b>{{ meta.get('failures', {}).values()|sum + meta.get('prefiltered', 0) }}</b> items did not pass</p><svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
+    <table class="grid reasons">
+      <thead><tr><th>Reason</th><th class="n">Items</th></tr></thead>
+      <tbody><tr><td>too little recent 5-minute data</td><td class="n">{{ meta.get('prefiltered', 0)|gp }}</td></tr>
+      {%- for reason, count in meta.get('failures', {}).items() %}<tr><td>{{ reason }}</td><td class="n">{{ count|gp }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </details>
+  {% from "_ignore.html" import ignored_section %}{{ ignored_section(none) }}
+  <details class="panel" id="how"><summary class="ph"><h2>How this works</h2><svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
+    <div class="panel-body prose">
+      <p><b>Sell &amp; offers</b> reads your 8 GE slots and carried items from GE Bridge every minute. Each row gets one call: collect, reprice, list, hold or leave it. Costs come from buys GE Bridge saw; items it never saw buy have no known cost and no profit claim.</p>
+      <p><b>Buy now</b> plans one offer per free slot from the cash you carry (or, logged out, from the last snapshot), priced at the freshest trades. Offers are ranked by the items expected to sell this session, with what is left listed rather than dumped, and need at least {{ '%g'|format(params.min_margin_fraction * 100) }}% profit after tax. Slots your held items need for selling are kept free. With every slot taken it shows the next picks, sized for the next slot to free.</p>
+      <p><b>Volume flips</b> are items trading many times the whole order every hour, with at least {{ '%g'|format(params.volume_flip_min_margin * 100) }}% profit after tax: buy the remaining limit, sell a few gp up. <b>Overnight</b> uses resting bids below the evening price, ranked by how that rule did on each item over recent nights.</p>
+      <p>All profit figures are after the 2% GE tax (capped at 5M per item). Estimates come from market history and your own offers; they are not guarantees, and nothing here places, changes or cancels an offer.</p>
+      <p>Rows update as prices and offers change. While coins and slots are being checked, the previous amounts stay visible. If an offer changes after you open its details or copy a value, its previous terms stay visible until you dismiss them or choose another offer.</p>
+    </div>
+  </details>
+</div>
