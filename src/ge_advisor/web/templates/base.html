@@ -465,6 +465,7 @@
     <summary>More <svg class="i" aria-hidden="true"><use href="#i-chev"/></svg></summary>
     <div class="nav-menu">
       {%- set more_pages = [('/connect', 'connect', 'Connect')] %}
+      {%- if show_checkins %}{% set more_pages = [('/check-ins', 'checkins', 'Check-ins')] + more_pages %}{% endif %}
       {%- if request.scope.get('state', {}).get('public_accounts') %}{% set more_pages = more_pages + [('/access', 'account', 'Account / Pair')] %}{% endif %}
       {%- for href, page, label in more_pages + [('/quality', 'quality', 'Data health'), ('/calibration', 'calibration', 'Calibration')] %}
       <a href="{{ href }}"{% if active_page == page %} aria-current="page"{% endif %}>{{ label }}</a>

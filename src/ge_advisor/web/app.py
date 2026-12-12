@@ -221,6 +221,7 @@ def create_app(
     cfg: Config | None = None,
     *,
     run_ingest: bool = True,
+    allow_checkins: bool = True,
     clock: Callable[[], float] = time.time,
     render_policy: render_cache.Policy | None = None,
 ) -> FastAPI:
@@ -238,6 +239,7 @@ def create_app(
     templates.env.filters["span"] = fmt_span
     # {{ item_icon(item_id) }}: the wiki's picture URL for an item, or None.
     templates.env.globals["item_icon"] = item_icons.Icons(cfg)
+    templates.env.globals["show_checkins"] = allow_checkins and cfg.checkin_dir is not None
     templates.env.globals["item_href"] = item_navigation.item_href
     templates.env.globals["flip_item_href"] = item_navigation.flip_item_href
     zone = ZoneInfo(cfg.display_tz)
@@ -341,6 +343,10 @@ def create_app(
     market_routes.register(app, cfg, clock, templates)
     ignore_routes.register(app, cfg, clock, templates, pulse)
     cockpit.register(app, cfg, clock, templates, pulse, render_policy)
+    if templates.env.globals["show_checkins"]:
+        from ge_advisor.web import checkins
+
+        checkins.register(app, cfg, clock, templates, health)
     bridge_events.register(app, cfg, clock, pulse)
     stream.register(app, pulse)
 

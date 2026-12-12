@@ -72,11 +72,15 @@ class Config:
     # The folder Codex publishes the ML slot's model into (ml_live.py, DECISIONS 182). Unset: no
     # ML slot, and every page is as without it.
     ml_live_dir: Path | None = None
+    # Opt-in, independent of the active session ranker.
+    checkin_dir: Path | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "db_path", Path(self.db_path))
         if self.accounts_dir is not None:
             object.__setattr__(self, "accounts_dir", Path(self.accounts_dir))
+        if self.checkin_dir is not None:
+            object.__setattr__(self, "checkin_dir", Path(self.checkin_dir))
         if self.ml_live_dir is not None:
             object.__setattr__(self, "ml_live_dir", Path(self.ml_live_dir))
         ua = self.user_agent.strip().lower()
@@ -155,6 +159,7 @@ _ENV_VARS = {
     "client_address_header": ("GE_CLIENT_ADDRESS_HEADER", str),
     "public_active_accounts": ("GE_PUBLIC_ACTIVE_ACCOUNTS", int),
     "ml_live_dir": ("GE_ML_LIVE_DIR", Path),
+    "checkin_dir": ("GE_CHECKIN_DIR", Path),
 }
 
 

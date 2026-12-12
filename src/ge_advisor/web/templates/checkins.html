@@ -1,0 +1,256 @@
+{% extends "base.html" %}
+{% from "_macros.html" import copy %}
+{% from "_pic.html" import item_pic %}
+{% set active_page = "checkins" %}
+{% set sync_dashboard = true %}
+{% block title %}Check-ins{% endblock %}
+{% block style %}
+  .visits { max-width: 72rem; margin: auto; display: grid; gap: 1rem; }
+  .visits > * { min-width: 0; }
+  .visits :is(h1,h2,p) { margin: 0; }
+  .visits h1 { font-size: var(--t-2xl); letter-spacing: -.025em; }
+  .visits h2 { font-size: var(--t-lg); }
+  .visits .line { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+  .visits .between { justify-content: space-between; }
+  .visits .sub { font-size: var(--t-sm); color: var(--muted); line-height: 1.5; }
+  .visits .warn-text { color: var(--warn); }
+  .visits .loss-text { color: var(--loss); }
+  .visits .ok-text { color: var(--gain); }
+  .visits .controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; }
+  .visits label { color: var(--muted); font-size: var(--t-sm); display: grid; gap: .2rem; }
+  .visits :is(select,input,.press) { margin: 0; padding: .5rem .7rem; font: inherit; font-size: var(--t-md); color: var(--fg); min-height: 2.6rem; border: 1px solid var(--edge); border-radius: var(--r2); background: var(--panel); min-width: 0; }
+  .visits .press { font-weight: 650; color: var(--act-ink); background: var(--act-fill); border-color: var(--act-fill); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+  .visits .paper { background: var(--inv-bg); color: var(--inv-fg); border-radius: var(--r3); padding: 1rem 1.15rem; display: grid; gap: .35rem; }
+  .visits .paper a { color: inherit; }
+  .visits .clock-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); padding: 1rem 0; }
+  .visits .clock-grid div { display: grid; padding: 0 1.1rem; gap: .15rem; }
+  .visits .clock-grid div + div { border-left: 1px solid var(--line); }
+  .visits .clock-grid b { font-size: clamp(1rem, 2.5vw, 1.35rem); }
+  .visits .pad { padding: .9rem 1.1rem; display: grid; gap: .45rem; }
+  .visits .ruled { border-top: 1px solid var(--line); }
+  .visits .name { display: flex; gap: .7rem; align-items: center; overflow-wrap: anywhere; min-width: 0; }
+  .visits .name a { color: var(--fg); text-decoration-color: var(--line-2); font-weight: 650; }
+  .visits .name a:hover { color: var(--act); }
+  .visits .order { display: grid; grid-template-columns: minmax(12rem,1fr) repeat(4,minmax(7rem,.48fr)); align-items: center; gap: .6rem; padding: .8rem 1.1rem; }
+  .visits .numeral { display: grid; justify-items: end; text-align: right; overflow-wrap: anywhere; }
+  .visits .numeral b { font-size: var(--t-lg); }
+  .visits .cp { min-height: 2.5rem; min-width: 6rem; font-size: var(--t-lg); }
+  .visits .task { display: grid; grid-template-columns: minmax(12rem,1.25fr) minmax(10rem,1fr) 1fr; gap: .6rem; align-items: center; padding: .85rem 1.1rem; }
+  .visits .task .quote { justify-self: end; text-align: right; }
+  .visits .task .cp { margin-left: .35rem; }
+  .visits .note { background: var(--warn-bg); color: var(--warn); padding: .65rem 1.1rem; }
+  .visits .test { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+  .visits .test label { display: inline; }
+  .visits .test input { width: 9rem; }
+  .visits .test button { color: var(--act); border-color: var(--edge); background: var(--panel); }
+  .visits details summary { cursor: pointer; font-weight: 650; }
+  .visits details[open] summary { margin-bottom: .6rem; }
+  .visits details p + p { margin-top: .55rem; }
+  .visits .expire { position: sticky; top: 3.25rem; z-index: 4; }
+  .visits [data-expired] .cp { text-decoration: line-through; cursor: default; }
+  @media(max-width: 51rem) {
+    .visits { gap: .8rem; }
+    .visits .order { grid-template-columns: repeat(4, minmax(0,1fr)); }
+    .visits .order .name { grid-column: 1 / -1; }
+    .visits .numeral { justify-items: start; text-align: left; }
+    .visits .task { grid-template-columns: 1fr auto; }
+    .visits .task .name { grid-column: 1/-1; }
+    .visits .controls { flex-basis: 100%; }
+    .visits .controls label { flex: 1 1 8rem; min-width: 0; }
+    .visits :is(select,input) { font-size: 1rem; width: 100%; }
+  }
+  @media(max-width: 37rem) {
+    .visits .clock-grid { grid-template-columns: 1fr; padding: .5rem 0; }
+    .visits .clock-grid div { display: flex; align-items: baseline; justify-content: space-between; gap: .6rem; padding: .25rem .8rem; }
+    .visits .clock-grid div + div { border: 0; }
+    .visits :is(.order,.pad,.task) { padding: .8rem; }
+    .visits .order { grid-template-columns: 1fr 1fr; }
+    .visits .numeral, .visits .cp { width: 100%; }
+    .visits .cp { justify-content: space-between; min-height: 2.75rem; min-width: 0; padding-inline: .6rem; }
+    .visits .task .quote { max-width: 9rem; }
+    .visits .task .cp { width: auto; margin: 0; }
+    .visits .controls button { flex: 1 1 8rem; }
+    .visits .controls { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  }
+  @media(max-height: 30rem) {
+    .visits .expire { top: .5rem; }
+  }
+{% endblock %}
+{% block content %}
+<div class="visits" data-now="{{ now }}">
+  <header class="line between">
+    <div><h1>Check-ins</h1><div class="sub">Experimental · {{ zone }} · {{ 'Synced account' if request.scope.get('state', {}).get('public_accounts') else 'Private dashboard' }}</div></div>
+    <form method="get" action="/check-ins" class="controls">
+      <label>Visit times
+        <select name="layout">
+          {% for key, name in [('twice','10:00 & 22:00'), ('lunch','10, 14 & 22'), ('four','10, 14, 18 & 22'), ('earlier','08:00 & 22:00')] %}
+          <option value="{{ key }}"{% if layout == key %} selected{% endif %}>{{ name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Ranking
+        <select name="method">
+          {% for key,name in methods.items() %}
+          <option value="{{ key }}"{% if key == method %} selected{% endif %}{% if key != 'rule' and not has_model %} disabled{% endif %}>{{ name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Bid size
+        <select name="sizing">
+          {% for key, name in sizes.items() %}
+          <option value="{{ key }}"{% if sizing == key %} selected{% endif %}>{{ name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      {% if preview %}<input type="hidden" name="preview" value="{{ preview }}">{% endif %}
+      <button class="press" type="submit">Refresh plan</button>
+    </form>
+  </header>
+  {% if fallback %}<p class="warn-text" role="status">The tested model is unavailable. Showing the price history rule.</p>{% endif %}
+  {% if error %}
+  <section class="paper" role="status"><h2>Plans paused</h2><p>{{ error }} <a href="/quality">Check data health</a></p></section>
+  {% else %}
+  {% set live = not preview and not account.reason %}
+  {% set item_url = item_icon.lookup() %}
+  {% if preview %}
+  <section class="paper"><div class="line between"><h2>Paper preview · {{ preview|gp }} GP</h2><a href="{{ live_url }}">Return to my account</a></div>
+    <p>Assumes {{ slots }} empty slots and full buy limits. Your cash, holdings and open offers are excluded.</p>
+  </section>
+  {% elif account.reason %}
+  <section class="paper"><div class="line between"><h2>Live offers paused</h2><a href="/connect">GE Bridge setup</a></div>
+    <p>{{ account.reason }} Then choose Refresh plan.</p>
+    {% if account.snapshot %}<p>Last snapshot {{ account.snapshot|ts }}</p>{% endif %}
+  </section>
+  {% else %}
+  <div id="expired-message" class="paper expire" hidden role="status"><div class="line between"><b>Refresh your cash and offers before placing another order.</b><a href="{{ live_url }}">Refresh now</a></div></div>
+  {% endif %}
+  <section class="panel" aria-label="Visit schedule">
+    <div class="clock-grid">
+      <div><span class="sub">{{ 'Example cash' if preview else 'Available now' }}</span><b>{% if live or preview %}{{ (preview or account.cash)|gp }} GP{% else %}Awaiting sync{% endif %}</b></div>
+      <div><span class="sub">Cancel open bids · list fills</span><b>{{ times.first }}</b></div>
+      <div><span class="sub">Collect sales · review asks</span><b>{{ times.second }}</b></div>
+    </div>
+    {% if live %}
+    <div class="pad ruled sub">
+      <div class="line between"><span>{{ account.free }} slots for bids{% if account.reserved %} · {{ account.reserved }} reserved for sales{% endif %} · {% if account.bank is none %}Carried GP only. Open the bank to include banked cash.{% else %}Includes {{ account.bank|gp }} GP in the bank{% endif %}</span><span>GE Bridge <span data-since="{{ account.snapshot }}">{{ (now-account.snapshot)|ago }}</span> ago</span></div>
+    </div>
+    {% endif %}
+    {% if times.off_clock %}<div class="sub pad ruled">Outside your usual visit hour. Times are rounded to the hour. Shorter gaps than four hours are skipped.</div>{% endif %}
+  </section>
+  {% if live and account.tasks %}
+  <section class="panel" id="tasks">
+    <div class="pad"><div class="line between"><h2>Offers and stock</h2><a href="/positions">Items &amp; bank</a></div>
+    <p class="sub">Collect finished offers first, then refresh. Use these actions only for the flips you want to manage here. Red figures show a potential after-tax loss.</p></div>
+    {% for row in account.tasks %}
+    {% set name = chart.items[row.item].name if row.item in chart.items else 'Item ' ~ row.item %}
+    <div class="task ruled">
+      <div class="name">{{ item_pic(row.item, item_url) }}<div><a href="{{ item_href(row.item) }}">{{ name }}</a>
+        <div class="sub">{% if row.slot %}Slot {{ row.slot }} · {{ row.state|replace('_',' ')|lower }} · {{ row.filled|gp }} / {{ row.qty|gp }} at {{ row.price|gp }}{% else %}Carrying {{ row.qty|gp }}{% endif %}</div></div></div>
+      <div><b{% if row.action == 'Review loss' %} class="loss-text"{% endif %}>{{ row.action }}</b>
+      {% if row.age is not none %}<div class="sub">{{ row.age|span }} since {{ 'placement' if row.slot else 'purchase' }}{% if row.due and row.due > now and row.action == 'Leave bid' %} · review {{ row.due|clock }}{% endif %}</div>{% endif %}</div>
+      {% if row.ask %}
+      <div class="quote">
+        <span class="sub">Ask</span>
+        {% if row.action in ('List for sale','Update ask') %}{{ copy(row.ask, 'Ask', name) }}{% else %}<b>{{ row.ask|gp }}</b>{% endif %}
+        {% if row.profit is not none %}<div class="sub{% if row.profit < 0 %} loss-text{% endif %}">{{ '+' if row.profit > 0 else '' }}{{ row.profit|gp }} GP · break-even {{ row.floor|gp }}</div>{% else %}<div class="sub warn-text">Cost unknown</div>{% endif %}
+      </div>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
+  {% if live or preview %}
+  <section class="panel" id="offers"{% if live %} data-expires="{{ expires }}"{% endif %}>
+    <div class="pad">
+      <div class="line between"><h2>{{ 'Example bids' if preview else 'Place bids' }} · {{ picks|length }}</h2>
+      <span class="sub">{{ spent|gp }} GP allocated · {{ ((preview or account.cash) - spent)|gp }} left</span></div>
+      {% if picks %}<p class="sub">Enter quantity and bid now. Refresh the ask on your next visit ({{ times.first|lower }}). The spread assumes both trades fill at the prices shown.</p>{% endif %}
+    </div>
+    {% if expanded %}
+      <div class="note">Place each bid once for the full quantity. Large orders wait for the next limit to open, four hours after the first purchase. Leave them until your next visit.</div>
+    {% endif %}
+    {% if picks and live and account.bank and spent > account.cash - account.bank %}
+    <div class="note">Withdraw {{ (spent - account.cash + account.bank)|gp }} GP and confirm the new balance before placing all bids.</div>
+    {% endif %}
+    {% for row in picks %}
+      {% set t = row.ticket %}
+      {% set name = chart.items[t.item_id].name %}
+      <article class="order ruled" data-item="{{ t.item_id }}">
+        <div class="name">{{ item_pic(t.item_id, item_url) }}<div><a href="{{ item_href(t.item_id) }}">{{ name }}</a>
+          <div class="sub">{{ row.cost|gp }} GP · {% if row.qty > row.limit %}{{ row.limit|gp }} per 4h{% else %}{{ t.completed }}/14 past cycles cleared{% endif %}</div>
+          {% if t.net == 1 %}<div class="sub warn-text">1 GP edge · queue sensitive</div>{% endif %}
+        </div></div>
+        <div class="numeral"><span class="sub">Quantity</span>{% if live %}{{ copy(row.qty, 'Quantity', name) }}{% else %}<b>{{ row.qty|gp }}</b>{% endif %}</div>
+        <div class="numeral"><span class="sub">Bid each</span>{% if live %}{{ copy(t.bid, 'Bid', name) }}{% else %}<b>{{ t.bid|gp }}</b>{% endif %}</div>
+        <div class="numeral"><span class="sub">Indicative ask</span><b>{{ t.ask|gp }}</b></div>
+        <div class="numeral"><span class="sub">Net per item</span><b>+{{ t.net|gp }} GP</b></div>
+      </article>
+    {% else %}
+      <p class="pad ruled">{% if not preview and not account.free %}No free slots. Collect or finish the offers above, then refresh.{% elif not preview and not account.cash %}No spendable coins in the latest snapshot.{% else %}No eligible bids fit this budget and the available buy limits.{% endif %}</p>
+    {% endfor %}
+    {% if picks %}<div class="pad sub ruled">Each past cycle counts if everything bought resold in the next window. Simulated fills assume 10% of qualifying volume. At crowded prices you may fill much less.</div>{% endif %}
+  </section>
+  {% endif %}
+  <section class="panel pad">
+    <div class="line between"><h2>{{ target.bonds }} bond{{ 's' if target.bonds != 1 }} every {{ target.days }} days</h2><a href="/pnl#membership">Renewal plan</a></div>
+    {% if target.price %}
+      <p><b>{{ target.daily|gp }} GP a day</b> · {{ target.per_visit|gp }} GP per visit to replace the bonds</p>
+      <div class="sub">Last instant buy {{ target.price|gp }} GP · {{ target.seen|ts }}. This is a target. Prices and fills can change.</div>
+    {% else %}<p class="sub">Waiting for a recent bond purchase.</p>{% endif %}
+    <div><b>{{ '+' if target.net is not none and target.net > 0 else '' }}{{ target.net|gp if target.net is not none else 'No known profit' }}{% if target.net is not none %} GP{% endif %}</b> on recorded sales over the past 14 days</div>
+    <div class="sub">All strategies combined after tax. Excludes unsold inventory{% if target.unknown %} and {{ target.unknown }} sale records with unknown profit{% endif %}.</div>
+    {% if target.renewal %}<div class="sub">{{ target.renewal.held }} held · {{ target.renewal.missing }} still needed by {{ target.renewal.plan.due|ts }}{% if target.renewal.daily %} · {{ "Estimated" if target.renewal.unpriced else "Paid" }} bundle cost {{ target.renewal.daily|gp }} GP/day{% endif %}</div>{% endif %}
+  </section>
+  {% if not preview %}
+  <details class="panel" id="standing-history"{% if target.recent %} open{% endif %}>
+    <summary class="pad">Did my larger bids fill?</summary>
+    <div class="pad sub">Last eight bids above one current four-hour limit, placed in the past 14 days. Includes all strategies. Profit covers recorded resales only.{% if not target.event_log_current %} GE Bridge history may be incomplete.{% endif %}</div>
+    {% for bid in target.recent %}
+    <div class="task ruled">
+      <div class="name">{{ item_pic(bid.item_id, item_url) }}<div><a href="{{ item_href(bid.item_id) }}">{{ bid.name }}</a>
+        <div class="sub">{{ bid.placed_ts|ts }} · {{ bid.price|gp }} GP each</div></div></div>
+      <div><b>{{ bid.done|gp }} / {{ bid.total|gp }} bought</b>
+        <div class="sub{% if bid.unobserved %} warn-text{% endif %}">{{ 'Gap in history' if bid.unobserved else (bid.ended or 'Last seen open')|capitalize }} · {{ bid.buy_limit|gp }} per 4h</div></div>
+      <div class="quote"><b>{{ (bid.sold or 0)|gp }} resold</b>
+        {% if bid.profit is not none %}<div class="sub {{ 'loss-text' if bid.profit < 0 else 'ok-text' }}">{{ '+' if bid.profit > 0 else '' }}{{ bid.profit|gp }} GP after tax</div>{% elif bid.sold %}<div class="sub">Profit unknown</div>{% endif %}</div>
+    </div>
+    {% else %}
+    <p class="pad sub ruled">No larger bids recorded yet. Return after you sync your next visit to check bought and resold quantities.</p>
+    {% endfor %}
+  </details>
+  {% endif %}
+  <div class="panel pad">
+    <form action="/check-ins" method="get" class="test">
+      <input type="hidden" name="layout" value="{{ layout }}"><input type="hidden" name="method" value="{{ method }}"><input type="hidden" name="sizing" value="{{ sizing }}">
+      <label for="paper-cash">Test budget in GP</label>
+      <input id="paper-cash" name="preview" value="{{ preview or account.preview }}" required maxlength="32" autocomplete="off">
+      <button type="submit" class="press">Paper preview</button>
+    </form>
+    <details><summary>How the plan works</summary>
+      <p>Each bid uses up to a quarter of working capital, capped by demand and available cash. The planner ranks a single allowance per buy-limit group. Allow resets uses leftover GP to increase full-limit bids when time permits, up to three allowances. Choose One limit to keep bids smaller. A sale keeps its slot until you collect it. Bids use the lower quarter of the last day’s hourly instant sells. Indicative asks use the upper quarter of instant buys and account for tax.</p>
+      <p>Price history ranks the last 14 cycles at this hour by average return less one standard error. ML estimates gains, losses and time tied up in stock. History + ML uses the lower score. No order is placed for you.</p>
+      <p>At the next visit, cancel outstanding bid quantities and list what filled. Review asks again each time you return. A break-even price can tie up a slot longer. Leave lunch off unless you plan to check then.</p>
+      <p class="sub">Last closed hour ended {{ (chart.last + 3600)|ts }} · {{ chart.count }} of 408 hours available{% if has_model %} · model {{ digest }}{% endif %}</p>
+    </details>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const panel = document.querySelector('[data-expires]');
+  if (!panel) return;
+  const expire = () => {
+    if (serverNow() < Number(panel.dataset.expires)) return;
+    document.getElementById('expired-message').hidden = false;
+    for (const button of document.querySelectorAll('.visits button[data-copy]')) button.disabled = true;
+    panel.dataset.expired = 'true';
+  };
+  expire();
+  setInterval(expire, 1000);
+  addEventListener('pageshow', expire);
+  document.addEventListener('visibilitychange', expire);
+})();
+</script>
+{% endblock %}

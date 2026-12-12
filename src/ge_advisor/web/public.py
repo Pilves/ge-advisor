@@ -2,6 +2,7 @@
 
 import asyncio
 import fcntl
+import hashlib
 import logging
 import math
 import os
@@ -71,6 +72,17 @@ def account_config(cfg: Config, store: str) -> Config:
         raise ValueError("Invalid registry store")
     root = db.account_path(cfg).parent / "visitors"
     return replace(cfg, accounts_dir=root / store)
+
+
+def checkins_enabled(cfg: Config, store: str) -> bool:
+    """Opt in a single authenticated account, never select another account's data."""
+    if cfg.checkin_dir is None:
+        return False
+    fingerprint = hashlib.sha256(("check-ins/v1/" + store).encode()).hexdigest()
+    try:
+        return (cfg.checkin_dir / "accounts" / fingerprint).is_file()
+    except OSError:
+        return False
 
 
 def _store_bytes(folder) -> int:
@@ -552,7 +564,13 @@ def create_public_app(
             # The child owns its Pulse and bounded render cache. Only active visitors have
             # workers; the shared market ingester continues in the original private service.
             entry = active[store] = Active(
-                create_app(selected, run_ingest=False, clock=clock, render_policy=render_policy),
+                create_app(
+                    selected,
+                    run_ingest=False,
+                    allow_checkins=checkins_enabled(cfg, store),
+                    clock=clock,
+                    render_policy=render_policy,
+                ),
                 selected,
             )
 
