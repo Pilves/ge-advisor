@@ -18,9 +18,11 @@ from ge_advisor import (
 from ge_advisor.engine import visit_rank, visit_sizes
 from ge_advisor.engine.checkins import HOUR
 from ge_advisor.engine.filters import TRADEABLE_BOND, UNTRADEABLE_BOND
-from ge_advisor.engine.tax import break_even_ask, net_proceeds
+from ge_advisor.engine.tax import TAX_RATE_PERCENT, break_even_ask, net_proceeds
 
 BONDS = frozenset((TRADEABLE_BOND, UNTRADEABLE_BOND))
+# The optional price filter uses the first nonzero tax step for ordinary items.
+PRICE_STEP = (100 + TAX_RATE_PERCENT - 1) // TAX_RATE_PERCENT
 
 
 @dataclass(frozen=True)
@@ -290,7 +292,17 @@ def account(conn, now, chart, recipe, *, deadline=None):
     )
 
 
-def buy_plan(chart, account, method, model, preview=None, *, sizing="single", seconds=4 * HOUR):
+def buy_plan(
+    chart,
+    account,
+    method,
+    model,
+    preview=None,
+    *,
+    sizing="single",
+    seconds=4 * HOUR,
+    skip_cheap=False,
+):
     """A hypothetical wallet can never quietly substitute for a live snapshot."""
     params = settings.load_params()
     if preview is None:
@@ -311,6 +323,8 @@ def buy_plan(chart, account, method, model, preview=None, *, sizing="single", se
         if params.members or not v.members
     }
     orders = visit_rank.tickets(chart.menus, capital)
+    if skip_cheap:
+        orders = (ticket for ticket in orders if ticket.bid >= PRICE_STEP)
     ranking = visit_rank.ranked(orders, method, model)
     bounds = visit_sizes.capacities(chart.menus, capital, seconds, sizing)
     return visit_sizes.allocate(ranking, cash, free, forbidden, allowances, bounds, sizing)

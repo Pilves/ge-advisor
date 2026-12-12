@@ -9,6 +9,18 @@ Open **More → Check-ins** in a browser connected to GE Bridge. The two-visit s
 
 A paper preview ignores the account's active commitments and has no copy buttons. The synchronized screen pauses when the GE, inventory or cash is unavailable. It never credits uncollected proceeds. Bank cash needs a recent observation, and the screen shows how much to withdraw if needed. No game actions are automated.
 
+## Checking one-GP trades
+
+At an hourly average equal to your own price the public feed cannot tell how much of the queue is ahead of you. **Bid price → 50 GP and up** skips the cheapest bids and fills available slots from the remaining candidates. This applies only to new bids. Retain the normal exit checks on inventory.
+
+To measure your own fills, open a live two-visit **History + ML** plan with **Allow resets**. Choose **Track these bids** before you enter the suggested bids with a 1 GP after-tax spread. This is optional and applies to this displayed plan only. The button requires a current trade log. The account saves the eligible items, unit prices, order quantities, time windows and a log continuity check. Match the exact price and full quantity before the countdown expires. A match must be placed in a later second than the save. A skipped bid and an order placed before saving never count. When you need a new plan, refresh and check which suggestions are saved.
+
+The test uses the first ten fully observed matching buy orders in placement order. It includes cancelled bids and orders that bought nothing. For each bid the numerator counts only units bought and resold by the end of the next selling window. The denominator is all units requested. For the total, sum units across the ten bids before dividing. Results use linked transactions. A sale whose reported offline time could fall either side of the deadline remains unscored. Open the GE and let the trade log sync when you return.
+
+Below 20% completion, **Auto** starts new live plans at 50 GP. At exactly 20% it keeps all prices. The threshold is a practical warning. It says nothing about the profitability of completed trades. **All prices** overrides the filter. Paper previews stay separate and use all prices on Auto.
+
+**Clear this test** deletes the saved plans for the current account and restores Auto to all prices. It preserves the trade log and other settings. Up to 64 plans can be retained. No test starts from simply opening a page. An expired form, changed set of bids or server restart can require a refresh before saving.
+
 ## How the ranking works
 
 The same price rule applies across the three rankings. Each bid uses the lower quartile of the past 24 closed hourly low prices. The ask uses the upper quartile of the highs, adjusted at tax boundaries when a lower price has the same proceeds. The bid list's ask is indicative. Recompute it when listing.
@@ -19,7 +31,9 @@ The first pass funds one stack per eligible buy-limit family. An expanded order 
 
 ## Operating the feature
 
-The application registers the read-only route at `/check-ins` only with `GE_CHECKIN_DIR` configured. The private service uses its own account. The service for signed-in accounts additionally requires an empty opt-in file, provisioned by the operator under `accounts/` within that directory. Its name is the lowercase SHA-256 digest of the UTF-8 bytes of `check-ins/v1/` followed by the internal store key. Use a separate marker per approved account. The registry still authenticates requests and selects the database. Restart the service after changing the opt-in list.
+The application registers the read-only page at `/check-ins` and two optional same-origin POST actions under `/check-ins/trial/` only with `GE_CHECKIN_DIR` configured. The private service uses its own account. The service for signed-in accounts additionally requires an empty opt-in file, provisioned by the operator under `accounts/` within that directory. Its name is the lowercase SHA-256 digest of the UTF-8 bytes of `check-ins/v1/` followed by the internal store key. Use a separate marker per approved account. The registry still authenticates requests and selects the database. Restart the service after changing the opt-in list.
+
+The two trial actions use a short-lived form bound to the current account app. Saving rechecks the full set of eligible live bids on the server. Only these actions modify the single account setting `checkins.one-gp.v1`. No migration is required. The trial leaves existing recommendation records and GE Bridge events intact.
 
 Mount the directory read-only to the application. The offline model must be a JSON file named after its SHA-256 digest followed by `.json`. The current digest is `1727079f097202740138ccb86b9e43c3c633580fa90b430224315926511bdf67`. The application validates the exact bytes, feature schema, tree shape and training cutoff. Absent or incompatible weights select Price history with a visible message. Withdraw the feature by unsetting the directory and restarting. The existing active-session planner is independent of this setting.
 

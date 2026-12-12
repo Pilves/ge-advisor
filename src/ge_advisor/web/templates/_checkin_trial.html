@@ -1,0 +1,54 @@
+<section class="panel" id="trial">
+  <div class="pad">
+    <div class="line between">
+      <h2>1 GP bid test</h2>
+      {% if not trial.invalid %}<span>{{ trial.count }} of 10 measured</span>{% endif %}
+    </div>
+    {% if trial.invalid %}
+      <p class="warn-text">Could not read the saved plans. Your trade history is separate.</p>
+    {% else %}
+      {% if trial.requested %}
+        <p><b>{{ trial.rate }} bought and resold on time</b> · {{ trial.sold|gp }} of {{ trial.requested|gp }} units requested</p>
+      {% endif %}
+      {% if trial.step_down %}
+        <p class="warn-text">Under 20% of units completed both trades. Auto now skips bids below 50 GP. You can still select All prices.</p>
+      {% elif trial.decided %}
+        <p>At least 20% completed both trades. Auto still includes all prices. This measures fills only.</p>
+      {% elif trial.full %}
+        <p class="warn-text">The test has reached its limit of 64 saved plans.</p>
+      {% elif not trial.rows %}
+        <p>No matching placements yet. Refresh after GE Bridge syncs.</p>
+      {% else %}
+        <p class="sub">The first ten fully observed orders decide whether Auto skips bids below 50 GP. A larger order counts for more units.</p>
+      {% endif %}
+      {% if not target.event_log_current %}<p class="sub warn-text">Waiting for complete GE Bridge history.</p>{% endif %}
+    {% endif %}
+  </div>
+  {% if not trial.invalid %}
+  <details>
+    <summary class="pad ruled">{{ trial.plans }} saved plan{{ 's' if trial.plans != 1 }} · {{ trial.rows|length }} matched bid{{ 's' if trial.rows|length != 1 }}</summary>
+    <p class="pad sub">A match needs the exact item, quantity and price, placed after saving and before expiry. Includes cancellations and zero fills. Only resales linked to the purchase by the second visit count. Gaps and uncertain offline times stay unscored.</p>
+    {% for row in trial.rows %}
+      <div class="task ruled">
+        <div><b>{{ row.name }}</b><div class="sub">{{ row.placed|ts }}</div></div>
+        <div>{{ row.bought|gp }} / {{ row.qty|gp }} bought<div class="sub">{{ row.status }}</div></div>
+        <div class="quote">
+          {% if row.rate %}<b>{{ row.rate }} · {{ row.sold|gp }} resold</b>{% else %}<b>Unscored</b>{% endif %}
+          <div class="sub">By {{ row.deadline|ts }}</div>
+        </div>
+      </div>
+    {% endfor %}
+  </details>
+  {% endif %}
+  <details class="pad ruled">
+    <summary>Clear this test</summary>
+    <form action="/check-ins/trial/clear" method="post">
+      <input type="hidden" name="expires" value="{{ clear_expiry }}">
+      <input type="hidden" name="token" value="{{ clear_token }}">
+      <div class="line between">
+        <p class="sub">Remove saved plans and restart the count. Auto will include all prices. GE Bridge records stay intact.</p>
+        <button type="submit" class="press soft">Clear saved plans</button>
+      </div>
+    </form>
+  </details>
+</section>

@@ -10,6 +10,8 @@
   .visits :is(h1,h2,p) { margin: 0; }
   .visits h1 { font-size: var(--t-2xl); letter-spacing: -.025em; }
   .visits h2 { font-size: var(--t-lg); }
+  .visits #offers, .visits #trial { scroll-margin-top: 3.25rem; }
+  .visits #valid-for { font-variant-numeric: tabular-nums; white-space: nowrap; }
   .visits .line { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
   .visits .between { justify-content: space-between; }
   .visits .sub { font-size: var(--t-sm); color: var(--muted); line-height: 1.5; }
@@ -20,6 +22,8 @@
   .visits label { color: var(--muted); font-size: var(--t-sm); display: grid; gap: .2rem; }
   .visits :is(select,input,.press) { margin: 0; padding: .5rem .7rem; font: inherit; font-size: var(--t-md); color: var(--fg); min-height: 2.6rem; border: 1px solid var(--edge); border-radius: var(--r2); background: var(--panel); min-width: 0; }
   .visits .press { font-weight: 650; color: var(--act-ink); background: var(--act-fill); border-color: var(--act-fill); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+  .visits .soft { color: var(--act); background: var(--panel); border-color: var(--edge); }
+  .visits .press:disabled { opacity: .6; cursor: default; }
   .visits .paper { background: var(--inv-bg); color: var(--inv-fg); border-radius: var(--r3); padding: 1rem 1.15rem; display: grid; gap: .35rem; }
   .visits .paper a { color: inherit; }
   .visits .clock-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); padding: 1rem 0; }
@@ -70,6 +74,7 @@
     .visits .task .quote { max-width: 9rem; }
     .visits .task .cp { width: auto; margin: 0; }
     .visits .controls button { flex: 1 1 8rem; }
+    .visits .controls .press { grid-column: 1 / -1; }
     .visits .controls { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
   }
   @media(max-height: 30rem) {
@@ -102,6 +107,13 @@
           {% endfor %}
         </select>
       </label>
+      <label>Bid price
+        <select name="prices">
+          {% for key, name in price_options.items() %}
+          <option value="{{ key }}"{% if prices == key %} selected{% endif %}>{{ name }}</option>
+          {% endfor %}
+        </select>
+      </label>
       {% if preview %}<input type="hidden" name="preview" value="{{ preview }}">{% endif %}
       <button class="press" type="submit">Refresh plan</button>
     </form>
@@ -109,6 +121,7 @@
   {% if fallback %}<p class="warn-text" role="status">The tested model is unavailable. Showing the price history rule.</p>{% endif %}
   {% if error %}
   <section class="paper" role="status"><h2>Plans paused</h2><p>{{ error }} <a href="/quality">Check data health</a></p></section>
+  {% if clear_token %}{% include "_checkin_trial.html" %}{% endif %}
   {% else %}
   {% set live = not preview and not account.reason %}
   {% set item_url = item_icon.lookup() %}
@@ -132,10 +145,10 @@
     </div>
     {% if live %}
     <div class="pad ruled sub">
-      <div class="line between"><span>{{ account.free }} slots for bids{% if account.reserved %} · {{ account.reserved }} reserved for sales{% endif %} · {% if account.bank is none %}Carried GP only. Open the bank to include banked cash.{% else %}Includes {{ account.bank|gp }} GP in the bank{% endif %}</span><span>GE Bridge <span data-since="{{ account.snapshot }}">{{ (now-account.snapshot)|ago }}</span> ago</span></div>
+      <div class="line between"><span>{{ account.free }} slots for bids{% if account.reserved %} · {{ account.reserved }} reserved for sales{% endif %}{% if account.bank is none %} · Carried GP only. Open the bank to include banked cash.{% elif account.bank %} · Includes {{ account.bank|gp }} GP in the bank{% endif %}</span><span>GE Bridge <span data-since="{{ account.snapshot }}">{{ (now-account.snapshot)|ago }}</span> ago</span></div>
     </div>
     {% endif %}
-    {% if times.off_clock %}<div class="sub pad ruled">Outside your usual visit hour. Times are rounded to the hour. Shorter gaps than four hours are skipped.</div>{% endif %}
+    {% if times.off_clock %}<div class="sub pad ruled">Outside your usual hours. The plan skips short gaps under four hours.</div>{% endif %}
   </section>
   {% if live and account.tasks %}
   <section class="panel" id="tasks">
@@ -163,11 +176,35 @@
   <section class="panel" id="offers"{% if live %} data-expires="{{ expires }}"{% endif %}>
     <div class="pad">
       <div class="line between"><h2>{{ 'Example bids' if preview else 'Place bids' }} · {{ picks|length }}</h2>
-      <span class="sub">{{ spent|gp }} GP allocated · {{ ((preview or account.cash) - spent)|gp }} left</span></div>
-      {% if picks %}<p class="sub">Enter quantity and bid now. Refresh the ask on your next visit ({{ times.first|lower }}). The spread assumes both trades fill at the prices shown.</p>{% endif %}
+      <span class="sub">{{ spent|gp }} GP allocated · {{ ((preview or account.cash) - spent)|gp }} left{% if live and picks %} · <span id="valid-for">Refresh by {{ expires|clock }}</span>{% endif %}</span></div>
+      {% if picks %}<p class="sub">Enter bids manually. Refresh asks {{ times.first|lower }}. Net assumes both trades fill.</p>{% endif %}
     </div>
+    {% if skip_cheap %}
+    <div class="pad ruled sub">Bids under 50 GP are excluded. Existing holdings still receive sale quotes.</div>
+    {% endif %}
+    {% if live and track_count %}
+    <div class="pad ruled">
+      {% if save_token %}
+      <div class="line between">
+        <b>Test {{ track_count }} bid{{ 's' if track_count != 1 }} with a 1 GP edge</b>
+        <form action="/check-ins/trial/save" method="post">
+          <input type="hidden" name="expires" value="{{ expires }}">
+          <input type="hidden" name="token" value="{{ save_token }}">
+          <button type="submit" class="press soft" id="track-bids">Track these bids</button>
+        </form>
+      </div>
+      <details class="sub"><summary>Save suggestions to this account before bidding. How does it work?</summary>
+        <p>Optional. Saves items, prices, quantities and times. Only exact orders placed before expiry count. You enter each order yourself.</p>
+        <p>If fewer than 20% of requested units buy and resell across ten measured orders, Auto will skip bids below 50 GP. Clear the test at any time.</p>
+      </details>
+      {% else %}
+      <div class="line between"><b>Saved for the 1 GP test</b><a href="#trial">View progress</a></div>
+      <p class="sub">Enter these bids manually while the plan is fresh. A saved suggestion only counts after GE Bridge confirms the order.</p>
+      {% endif %}
+    </div>
+    {% endif %}
     {% if expanded %}
-      <div class="note">Place each bid once for the full quantity. Large orders wait for the next limit to open, four hours after the first purchase. Leave them until your next visit.</div>
+      <div class="note">Bid the full quantity once. Larger orders can resume four hours after the first purchase.</div>
     {% endif %}
     {% if picks and live and account.bank and spent > account.cash - account.bank %}
     <div class="note">Withdraw {{ (spent - account.cash + account.bank)|gp }} GP and confirm the new balance before placing all bids.</div>
@@ -190,6 +227,9 @@
     {% endfor %}
     {% if picks %}<div class="pad sub ruled">Each past cycle counts if everything bought resold in the next window. Simulated fills assume 10% of qualifying volume. At crowded prices you may fill much less.</div>{% endif %}
   </section>
+  {% endif %}
+  {% if clear_token %}
+    {% include "_checkin_trial.html" %}
   {% endif %}
   <section class="panel pad">
     <div class="line between"><h2>{{ target.bonds }} bond{{ 's' if target.bonds != 1 }} every {{ target.days }} days</h2><a href="/pnl#membership">Renewal plan</a></div>
@@ -222,6 +262,7 @@
   <div class="panel pad">
     <form action="/check-ins" method="get" class="test">
       <input type="hidden" name="layout" value="{{ layout }}"><input type="hidden" name="method" value="{{ method }}"><input type="hidden" name="sizing" value="{{ sizing }}">
+      <input type="hidden" name="prices" value="{{ prices }}">
       <label for="paper-cash">Test budget in GP</label>
       <input id="paper-cash" name="preview" value="{{ preview or account.preview }}" required maxlength="32" autocomplete="off">
       <button type="submit" class="press">Paper preview</button>
@@ -229,6 +270,8 @@
     <details><summary>How the plan works</summary>
       <p>Each bid uses up to a quarter of working capital, capped by demand and available cash. The planner ranks a single allowance per buy-limit group. Allow resets uses leftover GP to increase full-limit bids when time permits, up to three allowances. Choose One limit to keep bids smaller. A sale keeps its slot until you collect it. Bids use the lower quarter of the last day’s hourly instant sells. Indicative asks use the upper quarter of instant buys and account for tax.</p>
       <p>Price history ranks the last 14 cycles at this hour by average return less one standard error. ML estimates gains, losses and time tied up in stock. History + ML uses the lower score. No order is placed for you.</p>
+      <p>Bid price controls new orders. Auto includes all prices until a saved 1 GP test shows fewer than one in five units completed both trades. Choose 50 GP and up to skip cheap bids now. Paper previews use all prices on Auto.</p>
+      <p>To test live 1 GP bids, choose 10:00 &amp; 22:00, History + ML and Allow resets with all prices available. The Track button needs current GE Bridge trade history and an eligible bid. It saves only the offers you choose to test. Exact prices and quantities must match before the plan expires.</p>
       <p>At the next visit, cancel outstanding bid quantities and list what filled. Review asks again each time you return. A break-even price can tie up a slot longer. Leave lunch off unless you plan to check then.</p>
       <p class="sub">Last closed hour ended {{ (chart.last + 3600)|ts }} · {{ chart.count }} of 408 hours available{% if has_model %} · model {{ digest }}{% endif %}</p>
     </details>
@@ -242,9 +285,16 @@
   const panel = document.querySelector('[data-expires]');
   if (!panel) return;
   const expire = () => {
-    if (serverNow() < Number(panel.dataset.expires)) return;
+    const remaining = Math.ceil(Number(panel.dataset.expires) - serverNow());
+    const clock = document.getElementById('valid-for');
+    if (clock) clock.textContent = remaining > 0
+      ? 'Refresh in ' + Math.floor(remaining / 60) + 'm ' + String(remaining % 60).padStart(2, '0') + 's'
+      : 'Expired';
+    if (remaining > 0) return;
     document.getElementById('expired-message').hidden = false;
     for (const button of document.querySelectorAll('.visits button[data-copy]')) button.disabled = true;
+    const track = document.getElementById('track-bids');
+    if (track) track.disabled = true;
     panel.dataset.expired = 'true';
   };
   expire();
