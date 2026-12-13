@@ -66,6 +66,51 @@ fn query(s: &str) -> PlanQuery {
 }
 
 #[tokio::test]
+async fn public_activation_primes_the_default_page_once_and_lets_it_go_cold() -> Result<()> {
+    let (_dir, cfg) = setup()?;
+    let (rendered, mut done) = tokio::sync::mpsc::unbounded_channel();
+    let cache = Cache::new(
+        cfg,
+        Pulse::default(),
+        Arc::new(|| T as f64),
+        true,
+        move |cfg, pulse, q, names, now, publish| {
+            render(cfg, pulse, q, names, now, publish)?;
+            rendered.send((q.clone(), names.to_vec())).unwrap();
+            Ok(())
+        },
+    );
+    let q = PlanQuery::default();
+    cache.start();
+    cache.start();
+    let (query, parts) = timeout(WAIT, done.recv()).await.unwrap().unwrap();
+    assert_eq!(query, q);
+    assert_eq!(parts, DEFAULT_PAGE);
+    assert!(cache.get(&q, &DEFAULT_PAGE, T, None).await?.fresh);
+    {
+        let mut queue = cache.shared.queue();
+        assert_eq!(queue.seq, 1);
+        let slot = queue.slots.get_mut(&q).unwrap();
+        assert!(!slot.always);
+        let idle = Instant::now() - cache.shared.policy.hot - Duration::from_secs(1);
+        slot.hot.values_mut().for_each(|at| *at = idle);
+        let changed = Versions {
+            all: 1,
+            content: 1,
+            repeat: None,
+        };
+        queue.refresh(changed, T + 6, cache.shared.policy);
+        assert!(
+            queue.jobs.is_empty(),
+            "inactive accounts must not keep refreshing"
+        );
+    }
+    cache.stop().await;
+    assert!(done.try_recv().is_err());
+    Ok(())
+}
+
+#[tokio::test]
 async fn isolated_queries_follow_both_files_expiry_and_shutdown() -> Result<()> {
     let (_dir, cfg) = setup()?;
     let now = Arc::new(AtomicI64::new(T));
@@ -206,9 +251,9 @@ async fn no_cached_rows_escape_after_a_missing_or_replaced_file() -> Result<()> 
         assert!(get().await?.fresh);
         let moved = path.with_extension("moved");
         std::fs::rename(&path, &moved)?;
-        assert!(matches!(get().await,Err(Error::Http{status,..}) if status==503));
+        assert!(matches!(get().await, Err(Error::StoreChanged(_))));
         std::fs::copy(&moved, &path)?;
-        assert!(matches!(get().await,Err(Error::Http{status,..}) if status==503));
+        assert!(matches!(get().await, Err(Error::StoreChanged(_))));
         c.stop().await;
     }
     Ok(())
@@ -223,7 +268,7 @@ async fn transient_failure_reports_the_http_error_and_recovers_on_demand() -> Re
         Arc::new(|| T as f64),
         true,
         move |cfg, pulse, q, names, now, publish| {
-            if n.fetch_add(1, Ordering::SeqCst) == 0 {
+            if q.budget.is_some() && n.fetch_add(1, Ordering::SeqCst) == 0 {
                 return Err(Error::http(409, "changed"));
             }
             render(cfg, pulse, q, names, now, publish)

@@ -155,6 +155,84 @@ async fn welcome_and_account_screens_and_only_the_required_files() {
 }
 
 #[tokio::test]
+async fn invalid_owner_claims_never_enroll_a_visitor_or_consume_the_claim() {
+    let site = TestSite::new().await;
+    let claim = site.ctx().registry.owner_claim(NOW).unwrap();
+    let digest = "a".repeat(64);
+    let invalid = site
+        .access("connect", "", json!({"digest":false,"owner_claim":true}))
+        .await;
+    assert_eq!(invalid.code, 400);
+    assert_eq!(
+        invalid.json()["error"],
+        "Choose a GE Bridge account folder."
+    );
+    assert!(!accounts::visitors_dir(&site.ctx().cfg).exists());
+    for value in [
+        json!(true),
+        json!(1),
+        json!(-1.5),
+        json!(["x"]),
+        json!({"code":"x"}),
+        json!("wrong"),
+    ] {
+        let response = site
+            .access("connect", "", json!({"digest":digest,"owner_claim":value}))
+            .await;
+        assert_eq!(response.code, 403);
+        assert_eq!(
+            response.json()["error"],
+            "The owner setup link is invalid or has expired."
+        );
+        assert!(!response.headers.contains_key(header::SET_COOKIE));
+        assert!(!accounts::visitors_dir(&site.ctx().cfg).exists());
+    }
+    let owner = site
+        .access("connect", "", json!({"digest":digest,"owner_claim":claim}))
+        .await;
+    assert_eq!(owner.code, 200);
+    assert_eq!(
+        site.ctx()
+            .registry
+            .device(owner.token(), NOW)
+            .unwrap()
+            .as_deref(),
+        Some("default")
+    );
+
+    // An empty claim is ordinary visitor enrollment. Reconnecting with the same
+    // folder and device must not enroll another account or issue new credentials.
+    let guest = site
+        .access(
+            "connect",
+            "",
+            json!({"digest":"b".repeat(64),"owner_claim":null}),
+        )
+        .await;
+    assert_eq!(guest.code, 200);
+    for value in [
+        json!(""),
+        json!(false),
+        json!(0),
+        json!(0.0),
+        json!([]),
+        json!({}),
+    ] {
+        let response = site
+            .access(
+                "connect",
+                guest.token(),
+                json!({"digest":"b".repeat(64),"owner_claim":value}),
+            )
+            .await;
+        assert_eq!(response.code, 200);
+        assert_eq!(response.json(), json!({}));
+        assert!(!response.headers.contains_key(header::SET_COOKIE));
+    }
+    site.shutdown().await;
+}
+
+#[tokio::test]
 async fn same_origin_access_and_credential_lifetimes() {
     let site = TestSite::new().await;
     let data = json!({"digest":"1".repeat(64)});

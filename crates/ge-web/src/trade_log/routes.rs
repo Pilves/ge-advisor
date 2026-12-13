@@ -19,10 +19,14 @@ use ge_ledger::{
 };
 use ge_store::{db, reference_data, settings};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{Snapshot, holdings_view, item_name, payload, require_htmx, slot_board};
-use crate::{AppState, Error, Result, blocking};
+use crate::{
+    AppState, Error, Result, blocking,
+    forms::{Form, StrictForm},
+};
 
 pub(super) fn router() -> Router<AppState> {
     Router::new()
@@ -212,9 +216,6 @@ fn path_id(path: &str) -> Result<i64> {
     path.parse()
         .map_err(|_| Error::http(422, "item must be an item id"))
 }
-fn form(body: &Bytes) -> Result<BTreeMap<String, String>> {
-    serde_urlencoded::from_bytes(body).map_err(|_| Error::http(422, "invalid form"))
-}
 fn changed() -> Response {
     (StatusCode::NO_CONTENT, [("hx-trigger", "holdings-changed")]).into_response()
 }
@@ -271,11 +272,12 @@ async fn dismiss(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<String>,
-    body: Bytes,
+    form: Result<Form<BTreeMap<String, String>>>,
 ) -> Result<Response> {
     require_htmx(&headers)?;
     let item = path_id(&id)?;
-    let qty = form(&body)?.get("qty").and_then(|v| row_id(v));
+    let Form(fields) = form?;
+    let qty = fields.get("qty").and_then(|v| row_id(v));
     blocking(move || {
         let conn = db::account_connection(&state.cfg)?;
         let name = item_name(&conn, item)?.ok_or_else(|| Error::http(404, "unknown item"))?;
@@ -312,14 +314,24 @@ async fn restore(
     .await
 }
 
+// The "Forget all" button sends an empty form. An unrecognized or
+// duplicated control must never turn a single-item action into that button.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Forget {
+    item: Option<String>,
+}
+
 async fn forget_gone(
     State(state): State<AppState>,
     headers: HeaderMap,
-    body: Bytes,
+    form: Result<StrictForm<Forget>>,
 ) -> Result<Response> {
     require_htmx(&headers)?;
-    let target = form(&body)?
-        .get("item")
+    let Form(fields) = form?;
+    let target = fields
+        .item
+        .as_deref()
         .filter(|s| !s.is_empty())
         .map(|s| row_id(s).ok_or_else(|| Error::http(422, "item must be an item id")))
         .transpose()?;
@@ -356,12 +368,13 @@ async fn forget_gone(
 async fn restore_forgotten(
     State(state): State<AppState>,
     headers: HeaderMap,
-    body: Bytes,
+    form: Result<Form<BTreeMap<String, String>>>,
 ) -> Result<Response> {
     require_htmx(&headers)?;
-    let form = form(&body)?;
+    let Form(fields) = form?;
     let parse = |k: &str| {
-        form.get(k)
+        fields
+            .get(k)
             .and_then(|v| row_id(v))
             .ok_or_else(|| Error::http(422, "item and t must be whole numbers > 0"))
     };

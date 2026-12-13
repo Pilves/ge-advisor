@@ -33,6 +33,14 @@ fn deny(status: u16, message: &str) -> Error {
         message: message.into(),
     }
 }
+
+pub fn validate_folder_digest(digest: &str) -> Result<()> {
+    if !lower_hex(digest, 64) {
+        return Err(deny(400, "Choose a GE Bridge account folder."));
+    }
+    Ok(())
+}
+
 fn key(kind: &str, value: &str) -> Option<[u8; 32]> {
     if !(1..=100).contains(&value.len()) || !value.is_ascii() {
         return None;
@@ -370,9 +378,7 @@ impl Registry {
         client: Option<&str>,
         now: i64,
     ) -> Result<Credentials> {
-        if !lower_hex(digest, 64) {
-            return Err(deny(400, "Choose a GE Bridge account folder."));
-        }
+        validate_folder_digest(digest)?;
         self.write(now,|conn|{
             let found:Option<String>=conn.query_row("SELECT store FROM accounts WHERE folder_digest=?",[digest],|r|r.get(0)).optional()?;
             let known=lookup(conn,"device",device,now)?;

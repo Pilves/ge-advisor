@@ -108,6 +108,51 @@ async fn page_sections_and_checklist_forms_render_with_live_and_unknown_cash() -
 }
 
 #[tokio::test]
+async fn dashboard_store_change_stays_json_for_a_browser_and_records_nothing() -> Result<()> {
+    for market in [false, true] {
+        let (_dir, state, conn) = setup()?;
+        state.prime();
+        let app = state.router();
+        let path = if market {
+            state.cfg.db_path.clone()
+        } else {
+            db::account_path(&state.cfg)
+        };
+        // Let the cache fill, then abandon the response before the body is delivered.
+        assert_eq!(get(&app, "/flip").await.status(), StatusCode::OK);
+        let moved = path.with_extension("moved");
+        std::fs::rename(&path, &moved)?;
+        for (replaced, detail) in [
+            (false, "Account or market storage became unavailable"),
+            (
+                true,
+                "Account or market storage was replaced; restart the app",
+            ),
+        ] {
+            if replaced {
+                std::fs::copy(&moved, &path)?;
+            }
+            let request = Request::builder()
+                .uri("/flip")
+                .header(header::ACCEPT, "text/html")
+                .body(Body::empty())
+                .unwrap();
+            let response = app.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+            assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
+            let body = to_bytes(response.into_body(), 1024).await.unwrap();
+            assert_eq!(
+                serde_json::from_slice::<serde_json::Value>(&body)?,
+                json!({"detail":detail})
+            );
+        }
+        state.stop().await;
+        assert_eq!(count(&conn), 0);
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn no_writes_on_preload_what_if_aborted_body_or_expired_plan() -> Result<()> {
     let (_dir, state, conn) = setup()?;
     state.prime();

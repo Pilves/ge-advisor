@@ -61,7 +61,7 @@ fn identities(cfg: &Config) -> Result<Ids> {
     let stat = |p: &std::path::Path| {
         let m = p
             .metadata()
-            .map_err(|_| Error::http(503, "Account or market storage became unavailable"))?;
+            .map_err(|_| Error::StoreChanged("Account or market storage became unavailable"))?;
         Ok::<_, Error>((m.dev(), m.ino()))
     };
     Ok([stat(&db::account_path(cfg))?, stat(&cfg.db_path)?])
@@ -95,8 +95,7 @@ impl Watcher {
     fn check(&mut self, cfg: &Config) -> Result<(Versions, bool)> {
         let mut ignored_changed = false;
         if self.ids != identities(cfg)? {
-            return Err(Error::http(
-                503,
+            return Err(Error::StoreChanged(
                 "Account or market storage was replaced; restart the app",
             ));
         }
@@ -141,7 +140,11 @@ struct Output {
     version: Option<u64>,
     expires: Option<i64>,
     done: bool,
-    failure: Option<(u16, String)>,
+    failure: Option<Failure>,
+}
+enum Failure {
+    Http(u16, String),
+    StoreChanged(&'static str),
 }
 struct Generation {
     seq: u64,
@@ -413,8 +416,9 @@ impl Shared {
                 if let Err(e) = status {
                     tracing::warn!(event="cockpit_compute_failed",names=?g.names,error=%e);
                     out.failure = Some(match e {
-                        Error::Http { status, message } => (status.as_u16(), message),
-                        _ => (500, "Internal Server Error".into()),
+                        Error::Http { status, message } => Failure::Http(status.as_u16(), message),
+                        Error::StoreChanged(message) => Failure::StoreChanged(message),
+                        _ => Failure::Http(500, "Internal Server Error".into()),
                     });
                 }
                 out.done = true;
@@ -494,9 +498,9 @@ impl Cache {
             return;
         }
         q.started = true;
-        if s.policy.private {
-            q.touch(&PlanQuery::default(), &DEFAULT_PAGE, s.policy);
-        }
+        // Prime both roles on activation. Queue::touch keeps only the
+        // private default page hot after its last visitor has left.
+        q.touch(&PlanQuery::default(), &DEFAULT_PAGE, s.policy);
         *worker = Some(tokio::spawn(s.clone().run()));
     }
     pub async fn stop(&self) {
@@ -581,9 +585,12 @@ impl Cache {
                     return Err(Error::http(503, STOPPING));
                 }
                 if let Some(g) = &target
-                    && let Some((status, msg)) = &g.output().failure
+                    && let Some(failure) = &g.output().failure
                 {
-                    return Err(Error::http(*status, msg.clone()));
+                    return Err(match failure {
+                        Failure::Http(status, msg) => Error::http(*status, msg.clone()),
+                        Failure::StoreChanged(msg) => Error::StoreChanged(msg),
+                    });
                 }
                 let g = match &target {
                     Some(g) if g.seq > q.cutoff && g.current(v.all, now) => g.clone(),

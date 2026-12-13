@@ -157,6 +157,27 @@ fn client_key(headers: &HeaderMap, header: &str) -> Option<String> {
     })
 }
 
+// Match Registry.connect's optional owner claim. A malformed, nonempty
+// claim must fail before enrollment can allocate an unrelated visitor.
+fn owner_claim<'a>(value: &'a Value, digest: &str) -> Result<&'a str> {
+    match value {
+        Value::String(claim) => Ok(claim),
+        Value::Null | Value::Bool(false) => Ok(""),
+        Value::Number(n) if n.as_f64() == Some(0.) => Ok(""),
+        Value::Array(a) if a.is_empty() => Ok(""),
+        Value::Object(o) if o.is_empty() => Ok(""),
+        _ => {
+            // The folder is checked before looking up a claim, including
+            // when the submitted JSON has the wrong type for both fields.
+            ge_store::accounts::validate_folder_digest(digest)?;
+            Err(Error::http(
+                403,
+                "The owner setup link is invalid or has expired.",
+            ))
+        }
+    }
+}
+
 fn dispatch(
     ctx: &Context,
     action: &str,
@@ -173,7 +194,7 @@ fn dispatch(
             &ctx.cfg,
             field("digest"),
             token,
-            field("owner_claim"),
+            owner_claim(&data["owner_claim"], field("digest"))?,
             client,
             now,
         )?,

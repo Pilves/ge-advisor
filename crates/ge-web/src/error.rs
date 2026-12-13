@@ -10,6 +10,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub enum Error {
     #[error("{message}")]
     Http { status: StatusCode, message: String },
+    #[error("{0}")]
+    StoreChanged(&'static str),
     #[error(transparent)]
     Sqlite(#[from] rusqlite::Error),
     #[error(transparent)]
@@ -41,6 +43,7 @@ impl Error {
         match self {
             Self::Http { .. } => "http",
             Self::Sqlite(_) => "sqlite",
+            Self::StoreChanged(_) => "store_changed",
             Self::Store(_) => "store",
             Self::Ledger(_) => "ledger",
             Self::Screen(_) => "screen",
@@ -68,6 +71,16 @@ impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let (status, message) = match self {
             Self::Http { status, message } => (status, message),
+            // A missing or replaced database must invalidate a dashboard even
+            // for a browser request. Return the store error directly, without
+            // attaching the marker used by the HTML error-page middleware.
+            Self::StoreChanged(message) => {
+                return (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    Json(json!({"detail":message})),
+                )
+                    .into_response();
+            }
             Self::Store(ge_store::Error::Access { status, message }) => (
                 StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
                 message,

@@ -316,6 +316,143 @@ async fn forgetting_requires_fresh_inventory_and_retries_are_harmless() -> Resul
     Ok(())
 }
 
+const MULTIPART: &str = "multipart/form-data; boundary=browser";
+const ENCODED: &str = "application/x-www-form-urlencoded";
+
+fn multipart(fields: &[(&str, &str)]) -> String {
+    let mut body = String::new();
+    for (name, value) in fields {
+        body.push_str(&format!(
+            "--browser\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+        ));
+    }
+    body + "--browser--\r\n"
+}
+
+async fn holding_post(
+    site: &Site,
+    path: &str,
+    media: Option<&str>,
+    body: &str,
+    code: u16,
+) -> HeaderMap {
+    let mut request = Request::post(path)
+        .header("host", "testserver")
+        .header("origin", "http://testserver")
+        .header("hx-request", "true");
+    if let Some(media) = media {
+        request = request.header("content-type", media);
+    }
+    let response = site
+        .router
+        .clone()
+        .oneshot(request.body(Body::from(body.to_owned())).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.status(), code, "{path} {media:?}");
+    response.into_parts().0.headers
+}
+
+async fn two_gone_buys() -> Result<Site> {
+    let site = Site::new()?;
+    let mut events = batch();
+    for index in [1, 2] {
+        let mut event = events["events"][index].clone();
+        event["itemId"] = json!(555);
+        event["slot"] = json!(1);
+        event["t"] = json!(event["t"].as_i64().unwrap() + 3000);
+        events["events"].as_array_mut().unwrap().push(event);
+    }
+    site.json(EVENTS, Some(&events), None, 200).await;
+    site.json(BOARD, Some(&board()), None, 200).await;
+    Ok(site)
+}
+
+#[tokio::test]
+async fn multipart_controls_dismiss_forget_and_restore_only_the_selected_holding() -> Result<()> {
+    let site = two_gone_buys().await?;
+    let conn = db::account_connection(&site.cfg)?;
+    holding_post(
+        &site,
+        "/holdings/forget-gone",
+        Some(MULTIPART),
+        &multipart(&[("item", "4151")]),
+        204,
+    )
+    .await;
+    let entries = ge_events::forgotten(&conn)?;
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["item_id"], 4151);
+    assert_eq!(entries[0]["dropped"], 3);
+    let at = entries[0]["t_ms"].to_string();
+    holding_post(
+        &site,
+        "/holdings/forgotten/restore",
+        Some(MULTIPART),
+        &multipart(&[("item", "4151"), ("t", &at)]),
+        204,
+    )
+    .await;
+    assert!(ge_events::forgotten(&conn)?.is_empty());
+    let dismissed = holding_post(
+        &site,
+        "/holdings/555/dismiss",
+        Some(MULTIPART),
+        &multipart(&[("qty", "2")]),
+        204,
+    )
+    .await;
+    let change: Value = serde_json::from_str(dismissed["hx-trigger"].to_str().unwrap())?;
+    assert_eq!(change["holding-dismissed"]["name"], "Rune é");
+    Ok(())
+}
+
+#[tokio::test]
+async fn malformed_or_ambiguous_holding_forms_never_become_forget_all() -> Result<()> {
+    let site = two_gone_buys().await?;
+    let conn = db::account_connection(&site.cfg)?;
+    let path = "/holdings/forget-gone";
+    for (media, body, code) in [
+        (Some("application/json"), "{}", 415),
+        (None, "item=4151", 415),
+        (Some("multipart/form-data"), "malformed", 422),
+        (Some(MULTIPART), "--browser\r\n", 422),
+        (Some(ENCODED), "other=4151", 422),
+        (Some(ENCODED), "item", 422),
+        (Some(ENCODED), "item=4151&item=", 422),
+        (Some(ENCODED), "&&", 422),
+        (Some(ENCODED), "item=0", 422),
+        (Some(ENCODED), "item=%zz", 422),
+    ] {
+        holding_post(&site, path, media, body, code).await;
+        assert!(ge_events::forgotten(&conn)?.is_empty());
+    }
+    for fields in [
+        vec![("other", "4151")],
+        vec![("item", "4151"), ("item", "")],
+    ] {
+        holding_post(&site, path, Some(MULTIPART), &multipart(&fields), 422).await;
+        assert!(ge_events::forgotten(&conn)?.is_empty());
+    }
+    // The explicit "Forget all" HTMX button sends no controls. The original
+    // form endpoint also accepts an empty item field and an empty multipart form.
+    for (media, body) in [
+        (None, String::new()),
+        (Some(ENCODED), "item=".into()),
+        (Some(MULTIPART), multipart(&[])),
+    ] {
+        holding_post(&site, path, media, &body, 204).await;
+        let entries = ge_events::forgotten(&conn)?;
+        assert_eq!(entries.len(), 2);
+        for entry in entries {
+            let data = format!("item={}&t={}", entry["item_id"], entry["t_ms"]);
+            site.form("/holdings/forgotten/restore", &data, 204).await;
+        }
+        assert!(ge_events::forgotten(&conn)?.is_empty());
+    }
+    Ok(())
+}
+
 async fn stream_frame(body: &mut Body) -> String {
     use http_body_util::BodyExt;
     let data = tokio::time::timeout(std::time::Duration::from_secs(8), body.frame())
