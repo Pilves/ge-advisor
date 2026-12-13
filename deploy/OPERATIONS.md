@@ -13,51 +13,53 @@ private file with a read-only attachment of the market. Ingest opens only the ma
 The completed split journal beside the market records the pre-split rollback copy’s path.
 The stopped development files under `~/.local/share/ge-advisor/` are separate.
 
-To back up the running split application, reserve a new backup directory. The command pins one
-consistent SQLite snapshot across the market and every account file, releases the writers and
-then copies the snapshots. It checks each copy and records its SHA-256 checksum. A completed
-set contains `market.db`, `accounts/*.db` and `backup.json`. On the public service the same
-command creates a version-two set containing `registry.db` and each visitor’s
-`accounts/visitors/<store>/default.db`. Restore these together to preserve account credentials
-and their association with the right trade history. Earlier version-one sets remain restorable.
-A directory left without that
-manifest is incomplete. Keep the combined pre-split archive separately.
+A backup pins a common SQLite snapshot of the market, private accounts, registry and
+visitor list. It then releases the writers and copies each visitor store using its own
+consistent snapshot. Deletion waits until all copies finish. The backup verifies the
+files and records their SHA-256 checksums in `backup.json`. An incomplete set can lack
+that manifest, so verify a set before attempting a restore.
+
+Each set includes `market.db` and `accounts/*.db`. Version two adds `registry.db` and each
+visitor’s `accounts/visitors/<store>/default.db`. Restore them together to preserve the
+link between credentials and trade history. Version-one sets remain restorable. Keep
+any combined pre-split archive separately.
 
 ```sh
+umask 077
 release=$(date -u +%Y%m%dT%H%M%SZ)
-docker compose exec -T ge-advisor /app/.venv/bin/python -m ge_advisor.storage_backup create "/data/backup-$release"
-docker compose cp "ge-advisor:/data/backup-$release" "$HOME/.local/share/ge-advisor/backups/backup-$release"
+folder="$HOME/.local/share/ge-advisor/backups/$release"
+mkdir -p "$folder"
+docker compose exec -T ge-advisor ge-advisor backup create "/data/backup-$release"
+docker compose exec -T ge-advisor ge-advisor backup verify "/data/backup-$release"
+docker compose cp "ge-advisor:/data/backup-$release" "$folder/set"
 ```
 
-To restore a split backup, stop the application, preserve the current data files, then restore all
-files from the same verified set. These commands assume the default Compose paths and that the
-chosen `backup-$release` directory is already in the volume (use `docker compose cp` to put an
-off-volume backup there first). The restore command requires unused target paths, checks the
-manifest and each staged copy, and publishes the market file last. The matching pair can start
-without its old cutover journal. With a custom `GE_ACCOUNTS_DIR`, preserve that directory
-separately and mount its empty replacement before restoring. Leave the service stopped if an
-offline restore is interrupted; preserve the incomplete result and retry with empty target paths.
+The copy under `/data` uses space until removed. Keep the off-volume set private because
+it includes the account registry. The updater writes directly outside the data volume
+and keeps the last three verified predeployment sets.
+
+For an operator-managed release use [rollback](UPDATES.md#roll-back). For a manual
+restore, the following commands use the default paths and the exact local image serving
+the private app. They verify the off-volume backup, restore into a **fresh** volume, and
+leave the active services and original volume untouched. Set `folder` to the directory
+containing `set/backup.json`.
 
 ```sh
-docker compose stop ge-advisor
-docker compose run --rm --no-deps --entrypoint /app/.venv/bin/python ge-advisor -m ge_advisor.storage_backup verify "/data/backup-$release"
-docker compose run --rm -T --no-deps --entrypoint /app/.venv/bin/python ge-advisor - <<'PYTHON'
-from pathlib import Path
-import tempfile
-root = Path("/data")
-saved = Path(tempfile.mkdtemp(prefix="before-restore-", dir=root))
-for name in ("ge-advisor.db", "ge-advisor.db-wal", "ge-advisor.db-shm",
-             "ge-advisor.db-journal", "ge-advisor.db.split.json", "ge-advisor.db.split.lock",
-             "account-registry.db", "account-registry.db-wal", "account-registry.db-shm",
-             "account-registry.db-journal", "accounts"):
-    path = root / name
-    if path.exists():
-        path.rename(saved / name)
-print("Prior data preserved in", saved)
-PYTHON
-docker compose run --rm --no-deps --entrypoint /app/.venv/bin/python ge-advisor -m ge_advisor.storage_backup restore "/data/backup-$release"
-docker compose up -d --no-build
+set -eu
+image=$(docker inspect -f '{{.Image}}' "$(docker compose ps -q ge-advisor)")
+docker run --rm --pull=never --network=none --user=0 -v "$folder:/backup:ro" \
+  "$image" backup verify /backup/set
+fresh=$(docker volume create)
+echo "Restoring into $fresh"
+docker run --rm --pull=never --network=none --user=0 -v "$folder:/backup:ro" \
+  -v "$fresh:/data" "$image" backup restore /backup/set --owner 10001:10001
 ```
+
+Switch only after a successful restore. On a standalone installation stop both services,
+set `GE_DATA_VOLUME` to the printed volume and `GE_ADVISOR_IMAGE` to the matching
+release tag in the Compose environment, then run `docker compose up -d --no-build`.
+Keep the original volume for more recent writes. On interruption, preserve the
+incomplete volume for investigation and retry with another empty volume.
 
 ## Public account access
 
@@ -72,7 +74,7 @@ devices and the saved key are lost, the operator can replace the owner’s recov
 server, then enter it in “Use a recovery key” on the public account page.
 
 ```sh
-python -m ge_advisor.accounts owner-recovery --output /private/owner-recovery
+(umask 077 && set -C && docker compose exec -T ge-public ge-advisor owner-recovery --output - > "$HOME/owner-recovery.txt")
 ```
 
 A new browser claiming an already-linked folder needs pairing or recovery. Visitors can open
@@ -87,51 +89,8 @@ accounts have been created across the service in the last hour. Pairing and retu
 
 ## Roll back
 
-To return to the previous **combined-file** image after the split, stop the service, preserve the
-current pair for recovery, then restore the verified combined rollback copy as `GE_DB_PATH`.
-The archived image will resume at that copy’s timestamp. All account writes and market updates
-since then stay in the saved split pair; the previous image cannot apply them automatically.
-The commands below use the default Compose paths and the `release` label saved at deployment.
-
-```sh
-docker compose stop ge-advisor
-docker compose run --rm -T --no-deps --entrypoint /app/.venv/bin/python ge-advisor - <<'PYTHON'
-import hashlib, json, os, shutil, tempfile
-from pathlib import Path
-root = Path("/data")
-market = root / "ge-advisor.db"
-journal = root / "ge-advisor.db.split.json"
-state = json.loads(journal.read_text()) if journal.is_file() else {}
-rollback = state.get("rollback")
-source = Path(rollback) if rollback else None
-if source is None or not source.is_file() or source.parent != root:
-    raise SystemExit("Supply the verified off-volume combined backup instead")
-with tempfile.NamedTemporaryFile(prefix="rollback-", dir=root, delete=False) as f:
-    staged = Path(f.name)
-    with source.open("rb") as original:
-        shutil.copyfileobj(original, f)
-    f.flush()
-    os.fsync(f.fileno())
-with staged.open("rb") as f:
-    if hashlib.file_digest(f, "sha256").hexdigest() != state["rollback_sha256"]:
-        staged.unlink()
-        raise SystemExit("Rollback checksum mismatch; current files were preserved")
-saved = Path(tempfile.mkdtemp(prefix="saved-split-", dir=root))
-for path in (market, root / "ge-advisor.db-wal", root / "ge-advisor.db-shm",
-             root / "ge-advisor.db-journal", root / "accounts", journal, root / "ge-advisor.db.split.lock",
-             root / "account-registry.db", root / "account-registry.db-wal",
-             root / "account-registry.db-shm", root / "account-registry.db-journal"):
-    if path.exists():
-        path.rename(saved / path.name)
-staged.rename(market)
-print("Preserved split files in", saved)
-PYTHON
-docker tag "osrs-flipper-ge-advisor:verified-$release" osrs-flipper-ge-advisor:latest
-docker compose up -d --no-build
-```
-
-A fresh split installation has no combined rollback file. A restored split backup may also lack
-the cutover journal. In those cases, restoring a combined image requires the off-volume combined
-backup from before deployment. An interruption before the market commit leaves the authoritative
-combined file in place; the old image can reopen it. To roll back between two split-capable
-releases, restore the matching split backup set and its tagged image.
+The Rust and Python services use the same database schemas. For a managed release,
+[select the previous image and Compose definition](UPDATES.md#roll-back) with the
+current volume to retain account writes. Use the verified backup only when data
+restoration is intentional. A backup restore moves the visible state back to the
+backup timestamp.

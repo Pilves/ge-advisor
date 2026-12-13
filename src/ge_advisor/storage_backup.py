@@ -186,13 +186,14 @@ def restore(cfg: Config, directory: Path) -> None:
     report = json.loads((directory / "backup.json").read_text())
     if report["primary_account"] != primary.name:
         raise ValueError("The backup's primary account differs from the configured account")
-    market.parent.mkdir(parents=True, exist_ok=True)
     primary.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     if any(primary.parent.iterdir()) or any(
         market.with_name(market.name + suffix).exists()
         for suffix in ("", "-wal", "-shm", "-journal", ".split.json", ".split.lock")
     ):
         raise FileExistsError("Restore requires an empty account directory and unused market path")
+    # The market parent may be nested below the empty account directory.
+    market.parent.mkdir(parents=True, exist_ok=True)
     pairs = [(p, primary.parent / p.name) for p in sorted((directory / "accounts").glob("*.db"))]
     registry = accounts.registry_path(cfg)
     if any(Path(str(registry) + suffix).exists() for suffix in ("", "-wal", "-shm", "-journal")):

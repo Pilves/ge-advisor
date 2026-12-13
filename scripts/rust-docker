@@ -1,0 +1,14 @@
+#!/bin/sh
+# Use the pinned toolchain from a Linux host without installing Rust.
+set -eu
+cd "$(dirname "$0")/.."
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/ge-advisor/cargo"
+mkdir -p "$cache"
+image="ge-advisor-rust-dev:$(sha256sum deploy/rust-dev.Dockerfile | cut -c1-16)"
+if ! docker image inspect "$image" >/dev/null 2>&1; then
+    docker build -t "$image" - <deploy/rust-dev.Dockerfile
+fi
+exec docker run --rm --init -i --user "$(id -u):$(id -g)" \
+    -e CARGO_HOME=/cargo -e HOME=/tmp -e CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}" \
+    -e CARGO_NET_OFFLINE -e CARGO_TARGET_DIR -e RUST_BACKTRACE -e RUST_LOG \
+    -v "$PWD:/src" -v "$cache:/cargo" -w /src "$image" "$@"

@@ -1948,11 +1948,15 @@ def register(
     templates.env.globals["last_trades"] = last_trades.Reader(cfg)
 
     def visible_part(name, served, context):
-        part = served[name].value[1]
+        rows, mode, end, shadow, sells, computed_at = served[name].value[1]
         missing = context.get("withdrawn_buy_quotes") if name == "buy" else None
         if missing:
-            return ([r for r in part[0] if (r.item_id, r.bid, r.ask) not in missing], *part[1:])
-        return part
+            rows = [r for r in rows if (r.item_id, r.bid, r.ask) not in missing]
+        if sells and not served[name].fresh:
+            # A watch or a changed inventory can remove calls from a cached panel.
+            # Record the instructions that survived the same checks as its HTML.
+            sells = sell_record(context, name)
+        return rows, mode, end, shadow, sells, computed_at
 
     async def record_sent(parts, now: int) -> None:
         # Starlette invokes this after the final ASGI response-body send succeeds. Read the
@@ -2143,16 +2147,19 @@ def register(
             return rows, "session", None
         return [], "", None
 
-    def sell_record(c: Cockpit, name: str) -> list[dict]:
+    def sell_record(context: dict, name: str) -> list[dict]:
         """Every sell call the section shows, for the record only (r68 R1, shown_sells)."""
-        inventory_stale = bool(c.ge and c.ge["logged_in"] and not c.ge["fresh"])
+        ge = context["ge"]
+        if name == "sell" and context.get("sell_verified"):
+            ge = context["sell_ge"]
+        inventory_stale = bool(ge and ge["logged_in"] and not ge["fresh"])
         if name == "sell":
-            return sell_calls(c.actions, c.market["stale"], inventory_stale)
+            return sell_calls(context["actions"], context["market"]["stale"], inventory_stale)
         if name in ("night", "morning"):
-            plan = c.end_of_session if name == "night" else c.start_of_day
+            plan = context["eos" if name == "night" else "sod"]
             return checklist_sell_calls(plan, name, inventory_stale)
         if name == "bank":
-            return bank_sell_calls(c.bank, c.market["stale"])
+            return bank_sell_calls(context["bank"], context["market"]["stale"])
         return []
 
     def shown(rows, panel: str, order: dict[int, int], info=None) -> list:
@@ -2285,10 +2292,8 @@ def register(
                         if before
                         else {}
                     )
-                    yield (
-                        name,
-                        (context, (rows, mode, window_end, shadow, sell_record(c, name), c.now)),
-                    )
+                    sells = sell_record(context, name)
+                    yield name, (context, (rows, mode, window_end, shadow, sells, c.now))
 
     def game_state(conn: sqlite3.Connection) -> tuple:
         """The account's game state without the times of the save that reported it: a GE Bridge

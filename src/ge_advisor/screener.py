@@ -55,6 +55,7 @@ _hour_dips: tuple[tuple, dict[int, tuple[overnight_signals.Dip, tuple[float, boo
 _hour_relative: tuple[tuple, "Relative"] | None = None
 # A dip's record looks back 14 days, each earlier dip against its own prior day.
 DIP_HISTORY_S = (overnight_signals.RECORD_DAYS + 1) * 86400 + 2 * 3600
+RELATIVE_HISTORY_S = (indicators.WINDOW_H + indicators.FFILL_H) * PERIOD_S["1h"]
 
 
 def one_market_reader(scan):
@@ -487,7 +488,7 @@ def hour_baselines(
     since = max(cfg.model_epoch, int(t0 - params.baseline_days * 86400))
     key = (
         t0,
-        _fetch_version(conn, "1h", since, t0),
+        fetch_version(conn, "1h", since, t0),
         params.baseline_days,
         replace(cfg, accounts_dir=None),
     )
@@ -516,7 +517,7 @@ def session_baselines(
         first,
         last,
         tuple(sorted(ts for ts in suspects if ts <= last)),
-        _fetch_version(conn, "1h", first, last + p),
+        fetch_version(conn, "1h", first, last + p),
         db.market_cache_identity(conn),
     )
     hit = _session_baselines
@@ -614,7 +615,7 @@ def hour_dips(
     p = PERIOD_S["1h"]
     t0 = now // p * p
     since = max(cfg.model_epoch, t0 - DIP_HISTORY_S)
-    key = (t0, _fetch_version(conn, "1h", since, t0), replace(cfg, accounts_dir=None))
+    key = (t0, fetch_version(conn, "1h", since, t0), replace(cfg, accounts_dir=None))
     hit = _hour_dips
     if hit is not None and hit[0] == key:
         return hit[1]
@@ -744,8 +745,8 @@ def relative_value(conn: sqlite3.Connection, now: int, cfg: Config) -> Relative:
     global _hour_relative
     p = PERIOD_S["1h"]
     t0 = now // p * p
-    since = max(cfg.model_epoch, t0 - (indicators.WINDOW_H + indicators.FFILL_H) * p)
-    key = (t0, _fetch_version(conn, "1h", since, t0), replace(cfg, accounts_dir=None))
+    since = max(cfg.model_epoch, t0 - RELATIVE_HISTORY_S)
+    key = (t0, fetch_version(conn, "1h", since, t0), replace(cfg, accounts_dir=None))
     hit = _hour_relative
     if hit is not None and hit[0] == key:
         return hit[1]
@@ -841,7 +842,7 @@ def overnight_universe(
     global _hour_universe
     t0 = now // PERIOD_S["1h"] * PERIOD_S["1h"]
     since = max(cfg.model_epoch, t0 - overnight_rule.TRAIL_DAYS * 86400)
-    key = (t0, bankroll, _fetch_version(conn, "1h", since, t0), replace(cfg, accounts_dir=None))
+    key = (t0, bankroll, fetch_version(conn, "1h", since, t0), replace(cfg, accounts_dir=None))
     hit = _hour_universe
     if hit is not None and hit[0] == key:
         return hit[1]
@@ -895,14 +896,16 @@ def _in_universe(stats: tuple[float, bool], bankroll: int) -> bool:
     return two_sided and gp_per_day >= floor
 
 
-def _fetch_version(conn: sqlite3.Connection, period: str, since: int, now: int) -> tuple:
-    # Backfill and repaired partial responses change history without changing max(ts).
-    # Include fetch/revision metadata so they invalidate the screen immediately too.
+def fetch_version(conn: sqlite3.Connection, period: str, since: int, now: int) -> tuple:
+    """Version the closed buckets and the observations that decide their usability."""
+    # Match suspect_medians. A backfill just before the window can make
+    # an in-window bucket suspect without changing its own fetch log row.
+    warmup = 2 * quality.TRAILING_N * PERIOD_S[period]
     return tuple(
         conn.execute(
             "SELECT max(ts), max(fetched_at), count(*), sum(n_items), sum(revised)"
             " FROM fetch_log WHERE endpoint = ? AND ts >= ? AND ts <= ?",
-            (period, since, now - PERIOD_S[period]),
+            (period, since - warmup, now - PERIOD_S[period]),
         ).fetchone()
     )
 
@@ -1094,15 +1097,19 @@ def run_screen(
             "cached": False,
             "stale": True,
         }
-    # Time-dependent forecasts cannot inherit an earlier request's horizon.
+    # The outer cache must cover the nested market scans, including their
+    # hour-aligned windows when the decision falls partway through an hour.
+    t0 = now // PERIOD_S["1h"] * PERIOD_S["1h"]
+    if mode == "overnight":
+        start = min(int(t0 - params.baseline_days * 86400), t0 - overnight_rule.TRAIL_DAYS * 86400)
+    else:
+        start = min(int(now - params.baseline_days * 86400), t0 - RELATIVE_HISTORY_S)
     key = (
         mode,
         now,
         db.account_path(cfg),
-        _fetch_version(conn, "5m", max(cfg.model_epoch, now - LOOKBACK_5M_S), now),
-        _fetch_version(
-            conn, "1h", max(cfg.model_epoch, int(now - params.baseline_days * 86400)), now
-        ),
+        fetch_version(conn, "5m", max(cfg.model_epoch, now - LOOKBACK_5M_S), now),
+        fetch_version(conn, "1h", max(cfg.model_epoch, start), now),
         conn.execute("SELECT max(fetched_at) FROM latest").fetchone()[0],
         conn.execute("SELECT max(updated_at) FROM items").fetchone()[0],
         reference_data.load_buy_limit_groups(),

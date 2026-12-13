@@ -1,0 +1,53 @@
+[package]
+name = "ge-web"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+benchmark = []
+
+[[example]]
+name = "cockpit_timing"
+required-features = ["benchmark"]
+
+[lints]
+workspace = true
+
+[dependencies]
+ge-core.workspace = true
+ge-store.workspace = true
+ge-wiki.workspace = true
+ge-ledger.workspace = true
+ge-screen.workspace = true
+async-stream.workspace = true
+axum.workspace = true
+base64.workspace = true
+futures-util.workspace = true
+hmac.workspace = true
+indexmap.workspace = true
+jiff.workspace = true
+minijinja.workspace = true
+minijinja-contrib.workspace = true
+once_cell.workspace = true
+percent-encoding.workspace = true
+rand.workspace = true
+regex.workspace = true
+rusqlite.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_urlencoded.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+http-body-util.workspace = true
+tempfile.workspace = true

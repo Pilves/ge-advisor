@@ -7,3 +7,8 @@ data
 *.db*
 recon
 output
+
+target
+.direnv
+.playwright-cli
+crates/ge-py/python/

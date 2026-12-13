@@ -172,3 +172,30 @@ def test_banked_watch_with_confirmed_recovery_is_review_only(tmp_path):
         assert 'data-next="review"' in sell and web.row(sell, "held", web.WHIP) is None
         bank = section(client, "bank")
         assert not web.row(bank, "bank", web.WHIP) and web.row(bank, "bank", web.TBOW)
+
+
+def test_warming_then_watching_a_bank_item_never_records_a_hidden_sale(tmp_path):
+    cfg = web.make_cfg(tmp_path / "market.db")
+    clock = web.Clock(web.NOW)
+    with closing(seed_connection(cfg)) as conn, conn:
+        web.seed_market(conn)
+        web.bridge(conn, (clock.now, {}, []))
+        bank_snapshot.save(
+            conn,
+            {"saved_at": clock.now, "items": [{"item_id": web.WHIP, "qty": 10_000}]},
+            clock.now,
+        )
+        conn.execute("UPDATE bucket_1h SET avg_high=800 WHERE item_id=?", (web.WHIP,))
+
+    app = create_app(
+        cfg, clock=clock, run_ingest=False, render_policy=Policy(warm=True, wait_s=0.01)
+    )
+    with TestClient(app) as client, closing(seed_connection(cfg)) as conn:
+        with blocked_renderer(client):
+            holding_watch.save(conn, web.WHIP, clock.now, cfg)
+            assert not web.row(section(client, "bank", False), "bank", web.WHIP)
+            assert not conn.execute("SELECT 1 FROM shown_sells").fetchone()
+        holding_watch.release(conn, web.WHIP)
+        assert web.row(section(client, "bank"), "bank", web.WHIP)
+        sells = conn.execute("SELECT item_id, price, qty FROM shown_sells WHERE panel='bank'")
+        assert [tuple(row) for row in sells] == [(web.WHIP, 1099, 10_000)]

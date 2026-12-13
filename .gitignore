@@ -17,3 +17,7 @@ recon/samples/
 # local browser verification artifacts (may contain personal trading state)
 .playwright-cli/
 output/playwright/
+/target/
+/.direnv/
+
+/crates/ge-py/python/

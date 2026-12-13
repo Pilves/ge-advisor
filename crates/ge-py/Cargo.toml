@@ -1,0 +1,23 @@
+[package]
+name = "ge-py"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "_ge"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+extension-module = ["pyo3/extension-module"]
+
+[dependencies]
+ge-core.workspace = true
+pyo3.workspace = true
+pythonize.workspace = true
+serde.workspace = true
+serde_json.workspace = true

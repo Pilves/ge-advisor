@@ -11,8 +11,9 @@ from types import SimpleNamespace
 import pytest
 import test_web_trade_log as t
 
-from ge_advisor import db, ge_bridge, reference_data, screener
+from ge_advisor import conversion_alerts, db, ge_bridge, reference_data, screener
 from ge_advisor.config import Config
+from ge_advisor.engine import indicators, overnight_rule
 from ge_advisor.engine.model import Bucket, Candidate, Context, Params
 
 H0 = 1794906000  # 2026-11-17T09:00Z
@@ -547,6 +548,96 @@ def test_cache_invalidates_when_history_is_repaired_or_backfilled(screen_db, mon
     assert run() is True
     db.record_fetch(screen_db, "1h", H0, NOW, 200, 3000, revised=1)
     assert run() is False
+
+
+@pytest.mark.parametrize(
+    ("hours", "read"),
+    [
+        pytest.param(
+            overnight_rule.TRAIL_DAYS * 24,
+            lambda c: screener.overnight_universe(c, NOW, CFG, 10_000_000),
+            id="universe",
+        ),
+        pytest.param(
+            indicators.WINDOW_H + indicators.FFILL_H,
+            lambda c: screener.relative_value(c, NOW, CFG).mids,
+            id="relative",
+        ),
+        pytest.param(
+            conversion_alerts.SPAN_H,
+            lambda c: conversion_alerts.hour_scan(c, NOW, CFG).newest,
+            id="conversions",
+        ),
+        pytest.param(
+            24,
+            lambda c: screener.hour_baselines(
+                c, frozenset({PRAYER3}), NOW, CFG, params(baseline_days=1)
+            )[PRAYER3],
+            id="overnight-baseline",
+        ),
+    ],
+)
+def test_hourly_cache_observes_backfill_in_suspect_warmup(conn, hours, read):
+    for ts in (T - 2 * H1, T - H1):
+        add(conn, "1h", ts, [row(PRAYER3), row(PRAYER4)], n_items=2)
+    assert read(conn)
+    # Backfill the three oldest warmup hours. With enough prior observations
+    # both recent hours are now visibly partial. No in-window data changed.
+    since = T - hours * H1
+    for offset in (24, 23, 22):
+        db.record_fetch(conn, "1h", since - offset * H1, NOW, 200, 5)
+    assert not read(conn)
+
+
+def test_dip_record_rechecks_backfilled_warmup(conn):
+    for k in range(1, 15 * 24 + 1):
+        low = 950 if k in (1, 73, 145, 217) else 1000
+        add(conn, "1h", T - k * H1, [row(PRAYER3, low=low)], n_items=1)
+    assert PRAYER3 in screener.hour_dips(conn, NOW, CFG)
+    since = T - screener.DIP_HISTORY_S
+    for offset in (24, 23, 22):
+        db.record_fetch(conn, "1h", since - offset * H1, NOW, 200, 5)
+    assert not screener.hour_dips(conn, NOW, CFG)
+
+
+@pytest.mark.parametrize(
+    ("mode", "days", "hours"),
+    [
+        ("overnight", 15, 15 * 24),
+        ("session", 1, indicators.WINDOW_H + indicators.FFILL_H),
+    ],
+)
+def test_same_second_screen_checks_the_earliest_hour_of_nested_scans(conn, mode, days, hours):
+    add(conn, "5m", T - M5, [row(CANNONBALL)])
+    p = params(baseline_days=days)
+
+    def cached():
+        return screener.run_screen(conn, NOW, CFG, p, ctx(), mode)[1]["cached"]
+
+    assert not cached()
+    oldest = T - (hours + 24) * H1
+    db.record_fetch(conn, "1h", oldest - H1, NOW, 200, 5)
+    assert cached()
+    db.record_fetch(conn, "1h", oldest, NOW, 200, 5)
+    assert not cached()
+
+
+def test_same_second_screen_observes_five_minute_suspect_warmup(conn):
+    add(conn, "5m", T - 2 * M5, [row(CANNONBALL)], n_items=1)
+    add(conn, "5m", T - M5, [row(CANNONBALL)], n_items=5)
+
+    def metadata():
+        return screener.run_screen(conn, T, CFG, Params(), ctx(now=T))[1]
+
+    assert metadata()["recent_ts"] == (T - 2 * M5, T - M5)
+    assert metadata()["cached"]
+    since = T - screener.LOOKBACK_5M_S
+    for offset in (24, 23, 22):
+        db.record_fetch(conn, "5m", since - offset * M5, T, 200, 5)
+    meta = metadata()
+    assert not meta["cached"]
+    assert meta["recent_ts"] == (T - M5,)
+    assert meta["suspect_excluded"] == [T - 2 * M5]
 
 
 def test_cache_refreshes_market_moved_flags_after_latest_poll(screen_db, monkeypatch):

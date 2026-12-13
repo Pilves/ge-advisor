@@ -1,0 +1,18 @@
+#!/bin/sh
+# Install the workspace's engine in an isolated research environment. Keep
+# the Python reference in .venv available for comparisons against this wheel.
+set -eu
+cd "$(dirname "$0")/.."
+export UV_PROJECT_ENVIRONMENT="$PWD/target/rust-ml"
+uv sync --frozen --group ml --no-install-project
+wheel_dir="$PWD/target/research-wheel"
+mkdir -p "$wheel_dir"
+if command -v cargo >/dev/null 2>&1 && command -v maturin >/dev/null 2>&1; then
+    scripts/build-rust-wheel --out "$wheel_dir" --compatibility linux
+else
+    scripts/rust-docker scripts/build-rust-wheel --out /src/target/research-wheel --compatibility linux
+fi
+python="$UV_PROJECT_ENVIRONMENT/bin/python"
+uv pip install --python "$python" --no-deps --reinstall --offline "$wheel_dir"/*.whl
+"$python" -c 'from ge_advisor import _ge; print("Loaded", _ge.__file__)'
+echo "Run research or tests with $python"

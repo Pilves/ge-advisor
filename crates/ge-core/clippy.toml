@@ -1,0 +1,6 @@
+disallowed-methods = [
+    { path = "std::time::SystemTime::now", reason = "The engine takes the decision time as input" },
+    { path = "std::time::Instant::now", reason = "The engine takes the decision time as input" },
+    { path = "jiff::Timestamp::now", reason = "The engine takes the decision time as input" },
+    { path = "jiff::Zoned::now", reason = "The engine takes the decision time as input" },
+]

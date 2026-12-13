@@ -29,17 +29,6 @@ class HourScan:
 _hour: tuple[tuple, HourScan] | None = None
 
 
-def _version(conn: sqlite3.Connection, since: int, end: int) -> tuple:
-    # Backfilled or revised hours change history without changing the newest hour.
-    return tuple(
-        conn.execute(
-            "SELECT max(ts), max(fetched_at), count(*), sum(n_items), sum(revised)"
-            " FROM fetch_log WHERE endpoint = '1h' AND ts >= ? AND ts < ?",
-            (since, end),
-        ).fetchone()
-    )
-
-
 @screener.one_market_reader
 def hour_scan(conn: sqlite3.Connection, now: int, cfg: Config) -> HourScan:
     """Every reference conversion's readings at the newest closed hour fetched and the hour
@@ -55,7 +44,12 @@ def hour_scan(conn: sqlite3.Connection, now: int, cfg: Config) -> HourScan:
     end = fetched + HOUR
     since = max(cfg.model_epoch, end - SPAN_H * HOUR)
     mapping_version = conn.execute("SELECT max(updated_at) FROM items").fetchone()[0]
-    key = (end, _version(conn, since, end), mapping_version, replace(cfg, accounts_dir=None))
+    key = (
+        end,
+        screener.fetch_version(conn, "1h", since, end),
+        mapping_version,
+        replace(cfg, accounts_dir=None),
+    )
     hit = _hour
     if hit is not None and hit[0] == key:
         return hit[1]

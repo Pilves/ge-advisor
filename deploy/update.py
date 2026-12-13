@@ -26,7 +26,7 @@ HEALTH = os.getenv("GE_RELEASE_PORTS", "8710,8711").split(",")
 PYTHON = "/app/.venv/bin/python"
 HOLD = STATE / "paused"
 PREVIOUS = STATE / "previous.json"
-# Paths that reach neither the image (the Dockerfile copies pyproject.toml, uv.lock and src/), the
+# Paths that reach neither the binary (built from Cargo files, crates/ and src/), the
 # Compose definitions nor the host file this updater installs (scripts/fu_bridge.py). The systemd
 # units under deploy/ are installed by hand (UPDATES.md), and public/ only builds the public
 # repository. A revision changing only these keeps the running services.
@@ -81,6 +81,41 @@ def fetch_main():
     return commit(output(*GIT, "rev-parse", "refs/heads/main^{commit}"))
 
 
+def storage_settings(entries):
+    """Validate live or previously recorded paths before passing them to a container."""
+    settings = {}
+    for entry in entries:
+        name, sep, value = entry.partition("=")
+        if not sep or name not in ("GE_DB_PATH", "GE_ACCOUNTS_DIR") or name in settings:
+            raise ValueError("Unexpected storage environment")
+        path = PurePosixPath(value)
+        if not path.is_relative_to("/data") or ".." in path.parts:
+            raise ValueError("Configured database storage must be inside the named /data volume")
+        settings[name] = value
+    return settings
+
+
+def data_volume(item, name):
+    """The snapshot container must see exactly the same tree mounted at /data."""
+    root = PurePosixPath("/data")
+    host = item["HostConfig"]
+    mounts = item["Mounts"]
+    paths = [m["Destination"] for m in mounts] + list(host.get("Tmpfs") or {})
+    if any(root in PurePosixPath(path).parents for path in paths):
+        raise ValueError(f"Unexpected nested mount beneath /data on {name}")
+    # Docker reports the root as Source in Mounts even when only a subdirectory
+    # is visible in the container. The requested subpath lives in HostConfig.
+    for spec in host.get("Mounts") or ():
+        if PurePosixPath(spec["Target"]) == root and (spec.get("VolumeOptions") or {}).get(
+            "Subpath"
+        ):
+            raise ValueError(f"Unexpected /data volume subpath on {name}")
+    data = [m for m in mounts if PurePosixPath(m["Destination"]) == root]
+    if len(data) != 1 or data[0]["Type"] != "volume" or not data[0].get("Name"):
+        raise ValueError(f"Expected one named /data volume on {name}")
+    return data[0]["Name"]
+
+
 def live():
     """Both services must agree on the exact image and named data volume before an update."""
     result = []
@@ -99,38 +134,35 @@ def live():
         if len(ids) != 1:
             raise ValueError(f"Expected exactly one {PROJECT}/{name} container")
         item = json.loads(output("docker", "inspect", ids[0]))[0]
-        mounts = [
-            m["Name"]
-            for m in item["Mounts"]
-            if m["Destination"] == "/data" and m["Type"] == "volume"
-        ]
-        if len(mounts) != 1:
-            raise ValueError(f"Expected one named /data volume on {name}")
+        volume = data_volume(item, name)
         rev = commit(item["Config"]["Labels"].get("org.opencontainers.image.revision", ""))
         storage = [
             entry
             for entry in item["Config"]["Env"]
             if entry.split("=", 1)[0] in ("GE_DB_PATH", "GE_ACCOUNTS_DIR")
         ]
-        for entry in storage:
-            path = PurePosixPath(entry.split("=", 1)[1])
-            if not path.is_relative_to("/data") or ".." in path.parts:
-                raise ValueError(
-                    "Configured database storage must be inside the named /data volume"
-                )
-        result.append((rev, item["Image"], mounts[0], sorted(storage)))
+        storage_settings(storage)
+        result.append((rev, item["Image"], volume, sorted(storage)))
     if result[0] != result[1]:
         raise ValueError("Live services disagree on revision, image ID or data volume")
     return result[0]
 
 
-def compose(rev, volume, *args):
+def compose(rev, volume, storage, *args):
     # Use that release's service definitions; require the observed data volume to exist.
     with tempfile.TemporaryDirectory(dir=STATE) as tmp:
         base, override = Path(tmp) / "compose.yaml", Path(tmp) / "volume.json"
         base.write_text(output(*GIT, "show", rev + ":compose.yaml"))
+        # Pin the observed paths as well as the volume. Compose interpolates
+        # dollar signs even in JSON values, so preserve a literal path.
+        settings = {k: v.replace("$", "$$") for k, v in storage_settings(storage).items()}
         override.write_text(
-            json.dumps({"volumes": {"ge-data": {"external": True, "name": volume}}})
+            json.dumps(
+                {
+                    "volumes": {"ge-data": {"external": True, "name": volume}},
+                    "services": {name: {"environment": settings} for name in SERVICES},
+                }
+            )
         )
         run(
             "docker",
@@ -146,17 +178,76 @@ def compose(rev, volume, *args):
         )
 
 
-def healthy():
+def health_report(opener, port):
+    try:
+        response = opener.open(f"http://127.0.0.1:{int(port)}/healthz", timeout=5)
+    except urllib.error.HTTPError as error:
+        # A stale feed has a structured report. Reject gateway errors and
+        # malformed responses even during an attempted repair.
+        response = error
+    with response:
+        if response.status not in (200, 503):
+            raise ValueError(f"HTTP {response.status}")
+        report = json.loads(response.read(65536))
+        checks = report.get("checks") if isinstance(report, dict) else None
+        if (
+            not isinstance(checks, dict)
+            or not {"latest", "1h", "5m"} <= checks.keys()
+            or any(type(v) is not bool for v in checks.values())
+            or report.get("ok") is not all(checks.values())
+            or report["ok"] != (response.status == 200)
+        ):
+            raise ValueError("Unexpected feed health report")
+        return report
+
+
+def check_health_ports():
+    if (
+        len(HEALTH) != 2
+        or not all(re.fullmatch(r"[0-9]{1,5}", p) and 1 <= int(p) <= 65535 for p in HEALTH)
+        or int(HEALTH[0]) == int(HEALTH[1])
+    ):
+        raise ValueError("Two distinct loopback health ports required")
+
+
+def healthy(ports=None, *, public_startup=False, minimum_latest=None):
+    check_health_ports()
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     deadline = time.monotonic() + int(os.getenv("GE_RELEASE_HEALTH_SECONDS", "300"))
-    if len(HEALTH) != 2:
-        raise ValueError("Two loopback health ports required")
     while True:
         try:
-            for port in HEALTH:
-                with opener.open(f"http://127.0.0.1:{int(port)}/healthz", timeout=5) as res:
-                    if res.status != 200:
-                        raise ValueError(f"HTTP {res.status}")
+            for port in HEALTH if ports is None else ports:
+                before = time.time()
+                report = health_report(opener, port)
+                if not report["ok"]:
+                    # A broken old ingester cannot make the new public reader
+                    # fresh. Only accept this as readiness when the same feed
+                    # is also stale on the old service, or it is unreachable.
+                    if not public_startup:
+                        raise ValueError("Market feeds are stale")
+                    try:
+                        writer = health_report(opener, HEALTH[0])
+                    except OSError:
+                        continue
+                    if any(
+                        not ok and writer["checks"].get(feed) is not False
+                        for feed, ok in report["checks"].items()
+                    ):
+                        raise ValueError("New public service disagrees with the old writer")
+                if minimum_latest is not None and port == HEALTH[0]:
+                    endpoints = report.get("endpoints")
+                    latest = endpoints.get("latest") if isinstance(endpoints, dict) else None
+                    age = latest.get("data_age_s") if isinstance(latest, dict) else None
+                    # Use request start as a lower bound. Rows inherited from
+                    # the previous process cannot prove this writer works.
+                    if (
+                        type(age) not in (float, int)
+                        or not 0 <= age <= before - minimum_latest
+                        or latest.get("last_error") is not None
+                    ):
+                        raise ValueError(
+                            "Waiting for the new writer's first successful latest poll"
+                        )
             return
         except (OSError, ValueError, urllib.error.URLError) as e:
             if time.monotonic() >= deadline:
@@ -188,6 +279,21 @@ def checked_image(rev):
         return output("docker", "image", "inspect", "-f", "{{.Id}}", tag)
 
 
+def rust_runtime(image):
+    """Select the backup tool shipped in the exact running or rollback image."""
+    return (
+        output(
+            "docker",
+            "image",
+            "inspect",
+            "-f",
+            '{{index .Config.Labels "io.ge-advisor.runtime"}}',
+            image,
+        )
+        == "rust"
+    )
+
+
 def snapshot(volume, image, storage):
     root = STATE / "backups"
     root.mkdir(exist_ok=True)
@@ -195,7 +301,7 @@ def snapshot(volume, image, storage):
         tempfile.mkdtemp(prefix=time.strftime("%Y%m%dT%H%M%SZ-", time.gmtime()), dir=root)
     )
     try:
-        run(
+        container = (
             "docker",
             "run",
             "--rm",
@@ -206,18 +312,34 @@ def snapshot(volume, image, storage):
             f"{volume}:/data",
             "-v",
             f"{folder}:/backup",
-            "--entrypoint",
-            "sh",
-            image,
-            "-ec",
-            # Hand the copy back even when a step fails, so a partial one can be removed below.
-            "trap 'chown -R \"$1:$2\" /backup' EXIT; "
-            f"{PYTHON} -m ge_advisor.storage_backup create /backup/set && "
-            f"{PYTHON} -m ge_advisor.storage_backup verify /backup/set",
-            "backup",
-            str(os.getuid()),
-            str(os.getgid()),
         )
+        if rust_runtime(image):
+            # Creation also verifies the complete set. Hand ownership back
+            # to this host user without a shell or su in the serving image.
+            run(
+                *container,
+                image,
+                "backup",
+                "create",
+                "/backup/set",
+                "--owner",
+                f"{os.getuid()}:{os.getgid()}",
+            )
+        else:
+            run(
+                *container,
+                "--entrypoint",
+                "sh",
+                image,
+                "-ec",
+                # Hand the copy back even when a step fails, so a partial one can be removed below.
+                "trap 'chown -R \"$1:$2\" /backup' EXIT; "
+                f"{PYTHON} -m ge_advisor.storage_backup create /backup/set && "
+                f"{PYTHON} -m ge_advisor.storage_backup verify /backup/set",
+                "backup",
+                str(os.getuid()),
+                str(os.getgid()),
+            )
     except BaseException:
         # Retention only prunes verified sets; an unverified copy would stay on the disk.
         shutil.rmtree(folder, ignore_errors=True)
@@ -225,11 +347,45 @@ def snapshot(volume, image, storage):
     return folder
 
 
+# Earlier Python images create the market parent before checking that the
+# account directory is empty. If one contains the other, let that same
+# image verify and restore into a temporary account folder on the fresh
+# volume. Keep the historical market and registry at their configured paths.
+NESTED_PYTHON_RESTORE = """
+import os
+import sys
+from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from ge_advisor import storage_backup, storage_split
+from ge_advisor.config import load_config
+
+volume, source = map(Path, sys.argv[1:])
+cfg = load_config()
+accounts = cfg.accounts_dir
+if any(volume.iterdir()):
+    raise FileExistsError("Restore requires a new empty volume")
+accounts.mkdir(mode=0o700, parents=True, exist_ok=True)
+with TemporaryDirectory(dir=accounts, prefix=".restore-accounts-") as name:
+    stage = Path(name)
+    storage_backup.restore(replace(cfg, accounts_dir=stage), source)
+    for entry in list(stage.iterdir()):
+        target = accounts / entry.name
+        if os.path.lexists(target):
+            raise FileExistsError("Market and account restore paths conflict")
+        entry.rename(target)
+storage_split._directory_sync(accounts)
+"""
+
+
 def restore(previous):
+    settings = storage_settings(previous["storage"])
+    market = PurePosixPath(settings.get("GE_DB_PATH", "/data/ge-advisor.db"))
+    accounts = settings.get("GE_ACCOUNTS_DIR")
     volume = output("docker", "volume", "create")
     # Restore into a new volume. Keep the post-release volume untouched even if validation fails.
     print(f"Restoring verified backup into new volume {volume}", flush=True)
-    run(
+    container = (
         "docker",
         "run",
         "--rm",
@@ -240,13 +396,38 @@ def restore(previous):
         f"{volume}:/data",
         "-v",
         f"{previous['backup']}:/backup:ro",
-        "--entrypoint",
-        "sh",
-        previous["image"],
-        "-ec",
-        f"{PYTHON} -m ge_advisor.storage_backup restore /backup/set && "
-        "chown -R advisor:advisor /data",
     )
+    if rust_runtime(previous["image"]):
+        run(
+            *container,
+            previous["image"],
+            "backup",
+            "restore",
+            "/backup/set",
+            "--owner",
+            "10001:10001",
+        )
+    elif accounts and PurePosixPath(accounts) in market.parent.parents:
+        run(
+            *container,
+            "--entrypoint",
+            "sh",
+            previous["image"],
+            "-ec",
+            f'{PYTHON} -c "$1" /data /backup/set && chown -R advisor:advisor /data',
+            "restore",
+            NESTED_PYTHON_RESTORE,
+        )
+    else:
+        run(
+            *container,
+            "--entrypoint",
+            "sh",
+            previous["image"],
+            "-ec",
+            f"{PYTHON} -m ge_advisor.storage_backup restore /backup/set && "
+            "chown -R advisor:advisor /data",
+        )
     return volume
 
 
@@ -295,14 +476,34 @@ def unchanged_release(old, rev):
     return True
 
 
-def switch(rev, image, volume, stop_rev):
+def switch(rev, image, volume, stop_rev, storage, *, rollback=False):
+    check_health_ports()
     run("docker", "tag", image, f"{IMAGE}:{rev}")
-    compose(stop_rev, volume, "stop", *SERVICES)
+    up = ("up", "-d", "--no-build", "--pull", "never")
     atomic_write(STATE / "volume", volume)
-    compose(rev, volume, "up", "-d", "--no-build", "--pull", "never", *SERVICES)
-    healthy()
-    if live()[:3] != (rev, image, volume):
-        raise RuntimeError("Healthy services do not match the intended image and data volume")
+    native = rust_runtime(image)
+    if native and not rollback:
+        # The schema is shared across this cutover. Check the read-only
+        # frontend against the existing writer before handing over ingest.
+        compose(rev, volume, storage, *up, "--no-deps", "ge-public")
+        healthy(HEALTH[1:], public_startup=True)
+        compose(stop_rev, volume, storage, "stop", "ge-advisor")
+        start = ("--no-deps", "ge-advisor")
+    else:
+        # An offline restore has no writer until private startup. Its feed
+        # and deletion lock cannot become ready by waiting on public alone.
+        compose(stop_rev, volume, storage, "stop", *SERVICES)
+        start = SERVICES
+    # SQLite stores whole seconds. A receipt in a later second cannot
+    # belong to the previous ingester, even at a very fast handoff.
+    cutoff = int(time.time()) + 1
+    compose(rev, volume, storage, *up, *start)
+    if native:
+        healthy(minimum_latest=cutoff)
+    else:
+        healthy()
+    if live() != (rev, image, volume, sorted(storage)):
+        raise RuntimeError("Healthy services do not match the intended image, volume and paths")
     refresh_private_collector(rev)
 
 
@@ -333,7 +534,7 @@ def update():
     if fetch_main() != rev:
         print("Main advanced during checks. Keeping the active release.")
         return
-    compose(rev, volume, "config", "--quiet", *SERVICES)
+    compose(rev, volume, storage, "config", "--quiet", *SERVICES)
     run("docker", "tag", image, f"{IMAGE}:{old}")
     folder = snapshot(volume, image, storage)
     record = dict(
@@ -341,7 +542,7 @@ def update():
     )
     atomic_write(PREVIOUS, json.dumps(record))
     atomic_write(HOLD, f"Interrupted or unhealthy upgrade to {rev}. Inspect logs or run rollback.")
-    switch(rev, new_image, volume, old)
+    switch(rev, new_image, volume, old, storage)
     HOLD.unlink()
     (STATE / "failed.json").unlink(missing_ok=True)
     print(f"Healthy release {rev}. Previous {old}. Backup {folder}", flush=True)
@@ -360,8 +561,28 @@ def rollback(restore_data):
     if restore_data:
         print(f"Retaining all post-release writes in original volume {volume}", flush=True)
         volume = restore(previous)
-    switch(rev, previous["image"], volume, commit(previous["target"]))
+    switch(
+        rev,
+        previous["image"],
+        volume,
+        commit(previous["target"]),
+        previous["storage"],
+        rollback=True,
+    )
     print(f"Rolled back to {rev}. Promotions paused.", flush=True)
+
+
+def resume():
+    # A pause can survive a crash between private startup and the receipt
+    # check. Inherited prices can still produce a 200 during this interval.
+    active = live()
+    if rust_runtime(active[1]):
+        healthy(minimum_latest=int(time.time()) + 1)
+    else:
+        healthy()
+    if active != live():
+        raise RuntimeError("Services changed during the resume health check")
+    HOLD.unlink(missing_ok=True)
 
 
 def main():
@@ -377,6 +598,7 @@ def main():
     args = parser.parse_args()
     if args.restore_data and args.action != "rollback":
         parser.error("--restore-data applies to rollback only")
+    check_health_ports()
     os.umask(0o077)
     STATE.mkdir(parents=True, exist_ok=True)
     with (STATE / "lock").open("a") as lock:
@@ -389,9 +611,7 @@ def main():
             rollback(args.restore_data)
         else:
             if args.action == "resume":
-                healthy()
-                live()
-                HOLD.unlink(missing_ok=True)
+                resume()
             update()
     return 0
 

@@ -137,7 +137,9 @@ def test_new_exact_placement_withdraws_the_old_buy_until_slots_and_coins_are_con
             return resp.text
 
         assert web.copied(web.row(buy("/flip"), "plan", web.WHIP))["Qty"] == 29
-        assert "buy-snapshot-pending" not in buy("/flip/section/strip")
+        # Recording the first page can invalidate the strip. Follow the normal
+        # refresh path before blocking the worker to exercise stale responses.
+        assert "buy-snapshot-pending" not in buy("/flip/section/strip?wait=1")
         ready, release = Event(), Event()
 
         def pause():

@@ -2,6 +2,7 @@ services:
   ge-advisor:
     image: ${GE_ADVISOR_IMAGE:-osrs-flipper-ge-advisor:latest}
     build: .
+    command: ["run"]
     restart: unless-stopped
     logging:
       driver: json-file
@@ -19,7 +20,7 @@ services:
       - ge-data:/data
       - ${GE_ML_LIVE_HOST_DIR:-./ml-live}:/ml-live:ro
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8710/healthz', timeout=5)"]
+      test: ["CMD", "ge-advisor", "healthcheck"]
       interval: 1m
       timeout: 10s
       retries: 3
@@ -27,7 +28,7 @@ services:
 
   ge-public:
     image: ${GE_ADVISOR_IMAGE:-osrs-flipper-ge-advisor:latest}
-    command: ["/app/.venv/bin/python", "-m", "ge_advisor", "public"]
+    command: ["public"]
     restart: unless-stopped
     logging:
       driver: json-file
@@ -49,7 +50,7 @@ services:
       - ge-data:/data
       - ${GE_ML_LIVE_HOST_DIR:-./ml-live}:/ml-live:ro
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8711/healthz', timeout=5)"]
+      test: ["CMD", "ge-advisor", "healthcheck"]
       interval: 30s
       timeout: 10s
       retries: 3

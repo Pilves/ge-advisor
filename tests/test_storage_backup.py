@@ -91,3 +91,24 @@ def test_backup_open_files_stay_constant_as_visitor_accounts_grow(tmp_path):
     storage_backup.verify(tmp_path / "backup")
     copied = {p.name for p in (tmp_path / "backup/accounts/visitors").iterdir()}
     assert copied == set(stores)
+
+
+def test_restore_allows_a_market_below_an_empty_account_directory(tmp_path):
+    source = Config(db_path=tmp_path / "live/market.db")
+    db.initialize_storage(source)
+    backup = tmp_path / "backup"
+    storage_backup.backup(source, backup)
+    root = tmp_path / "accounts"
+    root.mkdir()
+    restored = Config(db_path=root / "nested/quotes/market.db", accounts_dir=root)
+    existing = root / "keep"
+    existing.write_text("unchanged")
+    with pytest.raises(FileExistsError):
+        storage_backup.restore(restored, backup)
+    assert existing.read_text() == "unchanged" and not restored.db_path.parent.exists()
+    existing.unlink()
+    storage_backup.restore(restored, backup)
+    assert restored.db_path.is_file() and (root / "default.db").is_file()
+    db.initialize_storage(restored)
+    with closing(db.account_connection(restored)) as conn:
+        assert conn.execute("PRAGMA market.application_id").fetchone()[0] == db.MARKET_ID

@@ -24,20 +24,22 @@ quantity, price, coin and time fields are sent, never the account name.
 
 ## Run your own
 
-Requires Python 3.12 or newer and [uv](https://docs.astral.sh/uv/).
+The Rust binary contains the services, browser assets, SQL migrations and templates.
+Use Docker on Linux, or build locally with `cargo build --release --locked -p ge-advisor`
+using the pinned Rust toolchain. Set a real contact address before starting ingest.
 
 ```sh
-uv sync
+scripts/cargo-docker build --release --locked -p ge-advisor
 export GE_USER_AGENT="ge-advisor - you@example.com"
-uv run python -m ge_advisor run       # app + ingest + backfill, http://127.0.0.1:8710
-uv run python -m ge_advisor quality   # data-quality report for GE_DB_PATH
+target/release/ge-advisor run       # private app, ingest and backfill on 127.0.0.1:8710
+target/release/ge-advisor quality   # data-quality report for GE_DB_PATH
 ```
 
 `run` is the single-account app and the only process that talks to the Wiki API. `public` serves
 account sessions on port 8711 from the market the first process ingests; each player gets their
 own SQLite file. With Docker, `GE_USER_AGENT=... docker compose up -d --build` starts both.
 
-Configuration is `GE_*` environment variables; most are listed in `src/ge_advisor/config.py`. Set
+Configuration is `GE_*` environment variables; most are listed in `crates/ge-store/src/config.rs`. Set
 `GE_USER_AGENT` to a description of your deployment and a way to reach you: the Wiki asks every
 client for one, and blocks default library agents. `GE_DB_PATH` names the market database and
 `GE_PUBLIC_ORIGIN` the https origin visitors use. `/healthz` returns 503 while any feed is
@@ -68,12 +70,15 @@ FU_PUBLIC_CONFIG="$HOME/.ge-collector.json" FU_SSH_TARGET=your-game-pc python3 s
 ## Develop
 
 ```sh
-uv run pytest                         # offline, no network
+scripts/rust-docker scripts/check-rust
+uv run --frozen --group ml pytest     # Python reference
+scripts/setup-rust-ml
+target/rust-ml/bin/python -m pytest   # same tests through the native engine
 node --test tests/*.test.mjs
 uv run ruff check . && uv run ruff format --check .
 ```
 
-- `src/ge_advisor/engine/` is pure: no I/O, no clock, no database. Callers pass `now` in.
+- The engine in `crates/ge-core` has no I/O, clock or database. Callers pass `now` in.
 - Money is integer gp. Tax is `price * 2 // 100`, capped.
 - Thresholds are relative to the player's bankroll; the engine holds no absolute-gp constants.
 - Timestamps are UTC unix seconds in storage and a local zone (`GE_DISPLAY_TZ`) only at render.

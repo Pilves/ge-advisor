@@ -1,0 +1,6 @@
+#!/bin/sh
+# Run in the pinned toolchain with maturin installed.
+set -eu
+cd "$(dirname "$0")/.."
+python3 scripts/stage_wheel.py
+exec maturin build --locked --release --manifest-path crates/ge-py/Cargo.toml "$@"

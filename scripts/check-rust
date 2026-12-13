@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+cargo fmt --all --check
+cargo clippy --locked --workspace --all-targets --features ge-web/benchmark -- -D warnings
+cargo test --locked --workspace
+# Market clients and fixed thresholds each have a single home.
+if grep -nE '^reqwest[.[:space:]]' crates/*/Cargo.toml | grep -v '^crates/ge-wiki/'; then
+    echo 'Only ge-wiki may use reqwest.' >&2
+    exit 1
+fi
+if grep -rnE 'Gp\([[:space:]]*-?[0-9]' crates/ge-core/src | grep -v '/tax.rs:'; then
+    echo 'Use bankroll-relative thresholds in ge-core.' >&2
+    exit 1
+fi

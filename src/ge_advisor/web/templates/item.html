@@ -73,7 +73,15 @@
       {%- if n.get('buy_limit') is not none %}<div><dt>Buy limit left</dt><dd>{% if n.get('limit_remaining') is not none %}{{ n.limit_remaining|gp }} <span class="sub">of {{ n.buy_limit|gp }}</span>{% else %}{{ n.buy_limit|gp }}{% endif %}</dd></div>{% endif %}
       {%- if n.get('hourly_buy_vol') is not none and n.get('hourly_sell_vol') is not none %}<div><dt>Traded per hour</dt><dd>{{ n.hourly_buy_vol|gpk }} <span class="sub">instant-sells</span> · {{ n.hourly_sell_vol|gpk }} <span class="sub">instant-buys</span></dd></div>{% endif %}
     </dl>
-    {% if candidate.numbers.get('shared_group') %}<p class="notice">{{ candidate.numbers.shared_group }} share a buy allowance. Recent observed purchases across the listed doses: {{ candidate.numbers.shared_used|gp }} units. {% if candidate.numbers.shared_limit is not none %}Combined limit: {{ candidate.numbers.shared_limit|gp }} units. The plan selects at most one dose variant.{% else %}The shared limit is unavailable or inconsistent, so this family is paused.{% endif %} <a href="{{ '/overnight' if mode == 'overnight' else '/flip' }}#buy-limit-allowances">Review allowance evidence and release estimates</a>.</p>{% endif %}
+    {% if n.get('shared_group') %}
+    <p class="notice">{{ n.shared_group }} share a buy allowance.
+      {% if n.get('shared_used') is not none %}Recent observed purchases across the listed doses: {{ n.shared_used|gp }} units.{% endif %}
+      {% if n.shared_limit is defined %}
+        {% if n.shared_limit is not none %}Combined limit: {{ n.shared_limit|gp }} units. The plan selects at most one dose variant.{% else %}The shared limit is unavailable or inconsistent, so this family is paused.{% endif %}
+      {% endif %}
+      <a href="{{ '/overnight' if mode == 'overnight' else '/flip' }}#buy-limit-allowances">Review allowance evidence and release estimates</a>.
+    </p>
+    {% endif %}
     {% if candidate.numbers.get('held_inventory') %}<p class="notice">GE Bridge sees this item in your slots or inventory. Review <a href="/positions">your items</a> before adding another buy.</p>{% endif %}
   </div>
 </section>

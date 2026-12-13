@@ -134,3 +134,23 @@ def test_shared_allowance_explanation_includes_sibling_usage_and_missing_limit(
         assert "<dt>shared_group</dt><dd>Synthetic family</dd>" in why
         assert "<dt>shared_used</dt><dd>1,700</dd>" in why
         assert "<dt>shared_limit</dt><dd>2,000</dd>" in why
+
+
+def test_overnight_shared_group_keeps_link_when_usage_numbers_are_absent(client, monkeypatch):
+    screen = screener.run_screen
+
+    def overnight(*args, **kwargs):
+        candidates, meta = screen(*args, **kwargs)
+        return [
+            replace(c, buy_limit_group=9, numbers=c.numbers | {"shared_group": "Synthetic family"})
+            for c in candidates
+        ], meta
+
+    monkeypatch.setattr(screener, "run_screen", overnight)
+    response = client.get("/items/2?mode=overnight")
+    assert response.status_code == 200
+    assert "Synthetic family share a buy allowance" in response.text
+    assert "/overnight#buy-limit-allowances" in response.text
+    assert "Recent observed purchases across the listed doses" not in response.text
+    assert "Combined limit:" not in response.text
+    assert "this family is paused" not in response.text
