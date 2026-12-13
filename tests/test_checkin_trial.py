@@ -150,6 +150,92 @@ def test_sale_timing_and_offline_intervals(cfg, when, since, expected, status):
         assert state["count"] == int(expected is not None)
 
 
+@pytest.mark.parametrize(
+    "offset, since, expected",
+    [(1, DUE - 1, 0), (1, None, 0), (0, DUE - 1, None), (-1, DUE - 1, None)],
+)
+def test_offline_fill_cannot_predate_a_known_sale_placement(cfg, offset, since, expected):
+    with closing(db.account_connection(cfg)) as conn:
+        initial(conn)
+        register(conn)
+        events = order(10, bought=25, sold=16, sale_time=DUE + 90, since=DUE - 1)
+        for event in events:
+            if event["type"] == "placed" and event["side"] == "sell":
+                event["t"] = (DUE + offset) * 1000
+            if event["type"] == "fill" and event["side"] == "sell" and not since:
+                del event["since"]
+        observe(conn, events)
+        state = trial.view(conn, DUE + 300)
+        row = state["rows"][0]
+        assert row["sold"] == expected
+        assert state["count"] == int(expected is not None)
+        assert state["requested"] == (100 if expected is not None else 0)
+        assert state["unclear"] == int(expected is None)
+        assert row["profit"] == (0 if expected is not None else None)
+
+
+def test_sale_first_seen_after_the_deadline_does_not_prove_a_late_placement(cfg):
+    with closing(db.account_connection(cfg)) as conn:
+        initial(conn)
+        register(conn)
+        events = order(10, bought=25, sold=16, sale_time=DUE + 90, since=DUE - 1)
+        # A first sighting can be the fill itself. There was no sell placement event.
+        observe(conn, [e for e in events if e["type"] != "placed" or e["side"] == "buy"])
+        state = trial.view(conn, DUE + 300)
+        assert state["unclear"] == 1
+        assert state["count"] == 0
+        assert state["profit"] is None
+
+
+@pytest.mark.parametrize("price, net", [(52, 1), (50, -1), (51, 0)])
+def test_measured_profit_uses_linked_on_time_sales_net_of_tax(cfg, price, net):
+    with closing(db.account_connection(cfg)) as conn:
+        initial(conn)
+        register(conn, terms=((ITEM, 50, 100),))
+        events = order(10, bid=50, bought=50, sold=16)
+        for event in events:
+            if event["side"] == "sell":
+                event["price"] = price
+                event["spent"] = event["done"] * price
+                if event["type"] == "fill":
+                    event["gp"] = event["spent"]
+        # A later listing has an offline lower bound before the deadline. The
+        # known sell placement is later, so only the earlier 16 units count.
+        events += [
+            event
+            for event in order(1000, sold=34, sale_time=DUE + 90, since=DUE - 1)
+            if event["side"] == "sell"
+        ]
+        observe(conn, events)
+        state = trial.view(conn, DUE + 300)
+        assert (state["count"], state["sold"], state["profit"]) == (1, 16, 16 * net)
+        assert state["rows"][0]["profit"] == 16 * net
+        with conn:
+            conn.execute("UPDATE event_trips SET profit_gp=NULL WHERE sold_ts<=?", (DUE,))
+        unpriced = trial.view(conn, DUE + 300)
+        assert unpriced["count"] == 1 and unpriced["sold"] == 16
+        assert unpriced["profit"] is None and unpriced["rows"][0]["profit"] is None
+
+
+def test_offline_warning_and_trial_net_are_separate_from_account_sales(cfg):
+    with closing(db.account_connection(cfg)) as conn:
+        initial(conn)
+        register(conn, terms=(*TERMS, (ITEM + 1, 4, 100)))
+        observe(
+            conn,
+            order(10, bought=30, sold=21)
+            + order(20, item=ITEM + 1, bought=20, sold=18, sale_time=DUE + 90, since=DUE - 1),
+        )
+    with TestClient(create_app(cfg, clock=lambda: DUE + 300, run_ingest=False)) as c:
+        # Even when the market is stale, the player can read the saved trial.
+        text = c.get("/check-ins").text
+        assert "1 of 10 measured" in text
+        assert "1 bid unscored" in text
+        assert "21 of 100 units" in text
+        assert "+21 GP</b> on measured resales" in text
+        assert "+39 GP</b> on measured resales" not in text
+
+
 @pytest.mark.parametrize("fill, expected", [(379, True), (380, False), (900, False)])
 def test_ten_placements_count_zeroes_weight_by_units_and_ignore_the_eleventh(cfg, fill, expected):
     with closing(db.account_connection(cfg)) as conn:

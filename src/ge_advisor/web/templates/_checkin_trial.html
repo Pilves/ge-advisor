@@ -1,3 +1,6 @@
+{% macro booked(amount) -%}
+  {% if amount is none %}<span class="warn-text">Profit unknown</span>{% else %}<b{% if amount %} class="{{ 'ok-text' if amount > 0 else 'loss-text' }}"{% endif %}>{{ '+' if amount > 0 else '' }}{{ amount|gp }} GP</b>{% endif %}
+{%- endmacro %}
 <section class="panel" id="trial">
   <div class="pad">
     <div class="line between">
@@ -9,11 +12,15 @@
     {% else %}
       {% if trial.requested %}
         <p><b>{{ trial.rate }} bought and resold on time</b> · {{ trial.sold|gp }} of {{ trial.requested|gp }} units requested</p>
+        <p>{{ booked(trial.profit) }} on measured resales by the deadline, after tax. Excludes unsold stock.</p>
+      {% endif %}
+      {% if trial.unclear %}
+        <p class="sub warn-text">{{ trial.unclear }} bid{{ 's' if trial.unclear != 1 }} unscored because the offline sale time spans the deadline. Open the GE just before the scheduled return and let it sync through the hour.</p>
       {% endif %}
       {% if trial.step_down %}
         <p class="warn-text">Under 20% of units completed both trades. Auto now skips bids below 50 GP. You can still select All prices.</p>
       {% elif trial.decided %}
-        <p>At least 20% completed both trades. Auto still includes all prices. This measures fills only.</p>
+        <p>At least 20% completed both trades. Auto still includes all prices. This decision uses fills only.</p>
       {% elif trial.full %}
         <p class="warn-text">The test has reached its limit of 64 saved plans.</p>
       {% elif not trial.rows %}
@@ -30,10 +37,11 @@
     <p class="pad sub">A match needs the exact item, quantity and price, placed after saving and before expiry. Includes cancellations and zero fills. Only resales linked to the purchase by the second visit count. Gaps and uncertain offline times stay unscored.</p>
     {% for row in trial.rows %}
       <div class="task ruled">
-        <div><b>{{ row.name }}</b><div class="sub">{{ row.placed|ts }}</div></div>
+        <div class="name"><div><b>{{ row.name }}</b><div class="sub">{{ row.placed|ts }}</div></div></div>
         <div>{{ row.bought|gp }} / {{ row.qty|gp }} bought<div class="sub">{{ row.status }}</div></div>
         <div class="quote">
           {% if row.rate %}<b>{{ row.rate }} · {{ row.sold|gp }} resold</b>{% else %}<b>Unscored</b>{% endif %}
+          {% if row.sold %}<div class="sub">{{ booked(row.profit) }} after tax</div>{% endif %}
           <div class="sub">By {{ row.deadline|ts }}</div>
         </div>
       </div>

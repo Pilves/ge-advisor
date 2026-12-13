@@ -8,6 +8,7 @@ Nothing in the ordinary recommendation or trade ledger is changed here.
 import hashlib
 import json
 from dataclasses import dataclass
+from typing import NamedTuple
 
 from ge_advisor import allowance_events, ge_events
 
@@ -24,6 +25,12 @@ class Plan:
     deadline: int
     skipped: int
     terms: tuple[tuple[int, int, int], ...]
+
+
+class Evidence(NamedTuple):
+    status: str
+    sold: int | None = None
+    profit: int | None = None
 
 
 def suggestions(picks):
@@ -103,7 +110,7 @@ def _placements(conn, plans, now):
 def _evidence(conn, bid, plan, cursor, now):
     """Credit only linked resales through the closing second. An offline range can straddle it."""
     if not cursor or now < plan.deadline or cursor["covered_to"] <= plan.deadline:
-        return "Waiting for sync" if now >= plan.deadline else "Selling window open", None
+        return Evidence("Waiting for sync" if now >= plan.deadline else "Selling window open")
     if (
         cursor["floor"] > plan.saved
         or cursor["skipped_lines"] != plan.skipped
@@ -112,19 +119,20 @@ def _evidence(conn, bid, plan, cursor, now):
         or bid["done_before"]
         or bid["done"] > bid["total"]
     ):
-        return "Incomplete history", None
+        return Evidence("Incomplete history")
     if not bid["ended"] or bid["ended_ts"] is None or bid["ended_ts"] > now:
-        return "Awaiting close", None
+        return Evidence("Awaiting close")
     bought, gaps = conn.execute(
         """SELECT coalesce(sum(qty),0), sum(basis NOT IN ('exact','offline'))
            FROM event_fills WHERE offer_id=? AND item_id=? AND side='buy'""",
         (bid["offer_id"], bid["item_id"]),
     ).fetchone()
     if bought != bid["done"] or gaps:
-        return "Incomplete purchases", None
+        return Evidence("Incomplete purchases")
     sales = conn.execute(
         """
-        SELECT t.qty, t.sold_ts, t.bought_ts, f.basis, f.low_ts, o.unobserved, o.opening
+        SELECT t.qty, t.sold_ts, t.bought_ts, t.profit_gp, f.basis, f.low_ts,
+               o.unobserved, o.opening, o.placed_ts
           FROM event_trips t
           LEFT JOIN event_fills f ON f.fill_id=t.sell_fill_id
               AND f.offer_id=t.sell_offer_id AND f.side='sell' AND f.item_id=t.item_id
@@ -134,6 +142,9 @@ def _evidence(conn, bid, plan, cursor, now):
         (bid["offer_id"], bid["item_id"]),
     )
     sold = 0
+    profit = 0
+    priced = True
+    ambiguous = False
     for s in sales:
         if (
             s["basis"] not in ("exact", "offline")
@@ -141,14 +152,25 @@ def _evidence(conn, bid, plan, cursor, now):
             or s["opening"]
             or s["bought_ts"] is None
             or not bid["placed_ts"] <= s["bought_ts"] <= s["sold_ts"] <= now
+            or (s["placed_ts"] is not None and not s["bought_ts"] <= s["placed_ts"] <= s["sold_ts"])
         ):
-            return "Incomplete resales", None
+            return Evidence("Incomplete resales")
         if s["sold_ts"] <= plan.deadline:
             sold += s["qty"]
-        elif s["basis"] == "offline" and (s["low_ts"] is None or s["low_ts"] <= plan.deadline):
-            return "Sale time unclear", None
+            if s["profit_gp"] is None:
+                priced = False
+            else:
+                profit += s["profit_gp"]
+        elif s["basis"] == "offline":
+            # The plugin's lower bound can precede the sell offer. Only a recorded
+            # placement tightens it. First sighting of an existing listing cannot.
+            earliest = max(s["low_ts"] or 0, s["placed_ts"] or 0)
+            if earliest <= plan.deadline:
+                ambiguous = True
     if sold > bought:
-        return "Inconsistent history", None
+        return Evidence("Inconsistent history")
+    if ambiguous:
+        return Evidence("Sale time unclear")
     if sold < bought:
         # A browser can read a quiet log at EOF while the player is logged out. It takes
         # a later login or slot observation to establish that no more sales were reported.
@@ -164,8 +186,8 @@ def _evidence(conn, bid, plan, cursor, now):
             ((plan.deadline + 1) * 1000, now * 1000 + 999, plan.deadline + 1, now),
         ).fetchone()
         if not observed:
-            return "Waiting for sync", None
-    return bid["ended"].capitalize(), sold
+            return Evidence("Waiting for sync")
+    return Evidence(bid["ended"].capitalize(), sold, profit if priced else None)
 
 
 def fraction(sold, requested):
@@ -183,14 +205,22 @@ def view(conn, now):
         return dict(version=version, invalid=True, can_save=False, step_down=False)
     rows = []
     count = requested = sold = 0
+    profit = unclear = 0
+    priced = True
     pending = False
     if plans:
         for bid, plan in _placements(conn, plans, now):
-            status, closed = _evidence(conn, bid, plan, cursor, now)
+            status, closed, net = _evidence(conn, bid, plan, cursor, now)
             if closed is not None:
                 count += 1
                 requested += bid["total"]
                 sold += closed
+                if net is None:
+                    priced = False
+                else:
+                    profit += net
+            elif status == "Sale time unclear":
+                unclear += 1
             elif status in ("Waiting for sync", "Selling window open", "Awaiting close"):
                 pending = True
             rows.append(
@@ -202,6 +232,7 @@ def view(conn, now):
                     deadline=plan.deadline,
                     status=status,
                     sold=closed,
+                    profit=net,
                     rate=fraction(closed, bid["total"]) if closed is not None else None,
                 )
             )
@@ -222,6 +253,8 @@ def view(conn, now):
         count=count,
         requested=requested,
         sold=sold,
+        profit=profit if priced and count else None,
+        unclear=unclear,
         rate=fraction(sold, requested) if requested else None,
         decided=decided,
         step_down=decided and 5 * sold < requested,
