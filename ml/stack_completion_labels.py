@@ -15,8 +15,10 @@ from ge_advisor.config import Config
 OFFER_FILL_VERSIONS = frozenset({3, 4, 5, 6})
 
 
-def _lifecycles(conn):
+def _lifecycles(conn, *, side="sell"):
     """Attach projected offer fields to the fold's slot generations, including same-ms reuse."""
+    if side not in ("buy", "sell"):
+        raise ValueError("Expected buy or sell")
     c = conn.cursor()
     c.row_factory = sqlite3.Row
     rows = c.execute(
@@ -38,7 +40,7 @@ def _lifecycles(conn):
         slot, eid = e["slot"], e["event_id"]
         if e["type"] == "placed" or e["head"] is not None:
             active.pop(slot, None)
-            if e["type"] == "placed" and e["side"] == "sell" and e["t_ms"] >= epoch_ms:
+            if e["type"] == "placed" and e["side"] == side and e["t_ms"] >= epoch_ms:
                 active[slot] = eid
                 offers[eid] = []
         if slot in active:
@@ -48,7 +50,9 @@ def _lifecycles(conn):
     return offers
 
 
-def _fill_counters(conn):
+def _fill_counters(conn, *, side="sell"):
+    if side not in ("buy", "sell"):
+        raise ValueError("Expected buy or sell")
     rows = conn.execute(
         """
         SELECT f.offer_id,f.event_id,sum(f.qty),sum(f.gp),
@@ -57,8 +61,9 @@ def _fill_counters(conn):
                min(f.side=o.side AND f.item_id=o.item_id AND f.qty>0 AND f.gp>=0
                    AND f.basis IN ('gap','exact','offline'))
         FROM event_fills f JOIN event_offers o ON f.offer_id=o.offer_id
-        WHERE o.side='sell' GROUP BY f.offer_id,f.event_id
-        """
+        WHERE o.side=? GROUP BY f.offer_id,f.event_id
+        """,
+        (side,),
     )
     result = defaultdict(dict)
     for oid, eid, qty, gp, exact, offline, valid in rows:

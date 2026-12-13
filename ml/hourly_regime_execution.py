@@ -6,12 +6,14 @@ rules. Passing 30 minutes reproduces the original tickets and measures slot time
 """
 
 from ge_advisor.engine.tax import net_proceeds
-from ml.selloff_execution import _queue, _take
 
 
 def replay_hourly(
     bid, ask, qty, exempt, history, future, touch, bid_minutes, *, smooth_resale=False
 ):
+    # Checking an embargo or rejecting a missing bar needs no optional dataframe stack.
+    from ml.selloff_execution import _queue, _take
+
     if len(history) != 12 or len(future) not in (24, 48, 72):
         raise ValueError(
             "Expected twelve five-minute history bars and a two-, four- or six-hour exit"

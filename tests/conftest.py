@@ -7,6 +7,33 @@ import pytest
 from ge_advisor import settings
 
 
+class _StudyTests(pytest.Module):
+    """Report a normal module skip when an optional study dependency is absent."""
+
+    def collect(self):
+        for package in self.dependencies:
+            pytest.importorskip(
+                package, reason=f"Offline ML requires {package} (uv sync --group ml)"
+            )
+        return super().collect()
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_pycollect_makemodule(module_path, parent):
+    # Some archived experiments pin the test modules themselves by SHA-256.
+    # Check imports before collecting those files so their contents stay reproducible.
+    deps = {
+        "test_ml_timed_ticket_ranker.py": ("numpy", "sklearn"),
+        "test_merchant_volume.py": ("numpy", "pandas"),
+        "test_merchant_volume_owner.py": ("numpy", "pandas", "scipy"),
+    }.get(module_path.name)
+    if deps:
+        module = _StudyTests.from_parent(parent, path=module_path)
+        module.dependencies = deps
+        return module
+    return None
+
+
 @pytest.fixture(autouse=True)
 def _no_network(monkeypatch):
     """Unit tests must never touch the network (brief: 'No network in unit tests')."""

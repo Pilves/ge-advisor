@@ -1,4 +1,4 @@
-"""Quantity executed on an actual posted sell, bounded at an inclusive deadline."""
+"""Quantity executed on a posted offer, bounded at an inclusive deadline."""
 
 import sqlite3
 
@@ -45,7 +45,15 @@ def unit_interval(events, fills, deadline, cursor):
 
 
 def offers(conn, *, as_of=None, horizon_seconds=HORIZON):
-    """Yield one placement per order from a physically frozen, explicitly approved owner copy."""
+    """Yield the existing sell observations without any account identifiers."""
+    for _, row in bounded_offers(conn, side="sell", as_of=as_of, horizon_seconds=horizon_seconds):
+        yield row
+
+
+def bounded_offers(conn, *, side, as_of=None, horizon_seconds=HORIZON):
+    """Yield a local join key and quantity bounds from a physically frozen owner copy."""
+    if side not in ("buy", "sell"):
+        raise ValueError("Expected buy or sell")
     if type(horizon_seconds) is not int or horizon_seconds <= 0:
         raise ValueError("Expected a positive horizon in seconds")
     raw_id, received = conn.execute(
@@ -69,11 +77,12 @@ def offers(conn, *, as_of=None, horizon_seconds=HORIZON):
         r["offer_id"]: r
         for r in c.execute(
             "SELECT offer_id,slot,side,item_id,price,total,placed_ts,opening,done,spent,"
-            "ended,ended_ts,cleared_ts,unobserved FROM event_offers WHERE side='sell'"
+            "ended,ended_ts,cleared_ts,unobserved FROM event_offers WHERE side=?",
+            (side,),
         )
     }
-    fills = _fill_counters(conn)
-    for oid, events in _lifecycles(conn).items():
+    fills = _fill_counters(conn, side=side)
+    for oid, events in _lifecycles(conn, side=side).items():
         p = events[0]
         lower, upper = 0, p["total"]
         deadline = p["t_ms"] + 1000 * horizon_seconds
@@ -104,7 +113,7 @@ def offers(conn, *, as_of=None, horizon_seconds=HORIZON):
                 reason = "unobserved_offer"
             else:
                 reason = "execution_time_unknown"
-        yield {
+        observation = {
             "item_id": p["item_id"],
             "price": p["price"],
             "total": p["total"],
@@ -117,3 +126,4 @@ def offers(conn, *, as_of=None, horizon_seconds=HORIZON):
             "cancelled_in_time": cancelled_in_time,
             "horizon_elapsed": cutoff is not None and deadline <= cutoff,
         }
+        yield oid, observation

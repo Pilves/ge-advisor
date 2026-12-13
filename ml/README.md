@@ -4,6 +4,54 @@ Published for reference. The commands below read market archives, account snapsh
 research reports (`research/rNN`) and pinned checkouts that exist only on the
 author's host, and the files fitted on one account's own bids are left out.
 
+[Check your pace and test earlier payment](checkin_payment/README.md). All 572 original wallets were replayed, comparing available cash and realized gains with the value of remaining stock. Use the private calculator.
+
+[Choose all eight bids together](checkin_allocation/README.md). Exact optimization changed one of 4,988 decisions at the original scores. Extra weight on resets missed two renewals at the 2.2% exact-price assumption.
+
+[Recovering a missed visit](checkin_missed/README.md) measures the value of returning four hours late compared with waiting until evening. The live guide explains the first ten bids and membership check.
+
+[Test one-GP changes to a funded offer](checkin_ticks/README.md). Small historical gains depended on a handful of items. Coverage stayed the same.
+
+[Try smaller bids after choosing the board](checkin_resize/README.md). At 1% exact-price volume, none of the primary cuts actually changed a purchase.
+
+[Measure the gap to a picker with perfect information](checkin_headroom/README.md) and check the upper bound. These calculations are offline and deliberately see future prices.
+
+[Predict the purchase and first resale together](checkin_turnover/README.md). Estimated completion probabilities improved, but the new ranking missed four payments the incumbent covered at 2.2% of equal-price volume.
+
+[Check the effect of five-minute averages](checkin_fraction/README.md) near the posted price. At 7.2M GP the assumption changed payment counts.
+
+Try five starting budgets and seven schedules or [compare the two ways of sizing crowded orders](checkin_queue/README.md). The calculator uses 4,235 historical wallets, including [optional lunch visits](checkin_lunch/README.md). Run `python3 research/r35/build-merchant-membership.py --check` to validate the input grid, GP totals and generated HTML.
+
+[Check the launch calendar](event_risk/README.md) against the original five-day incident, a continuous 27-day account and six comparison weeks. This concerns the active engine.
+
+[Compare earlier orders with the simulated volumes](checkin_observed/README.md). Cancellations limit what can be inferred about low-price orders left open overnight.
+
+[Rehearse the full 45-day payment](checkin_cycle/README.md) with one continuous account. The October portion uses reconstructed receipt times. Check the smaller of cash and profit after any prior payments.
+
+[Compare the first ten measured bids](checkin_pilot/README.md) with the full-account result. The completion warning can improve some weak fills without changing membership coverage.
+
+**Morning and evening.** The two-visit study follows the same wallet through filled bids, re-listing, tax, remaining stock and a bond withdrawal. Run `python3 research/r35/verify-merchant-visits.py` to reconcile the public summaries. The [return-time sale study](checkin_exit/README.md) reruns the same bids and account rules with new asks.
+
+[Pricing the morning sale](morning_exit/README.md) holds overnight purchases constant and compares listings on return. See the outcomes and checks before interpreting the short sales window.
+
+[Rules without fitting](merchant_rules/README.md) runs the price-only formulas on a dated market checkpoint. The comparison checks the same quantities, outcomes and cash constraints against the learned controls.
+
+Keeping an account active checks whether freeing slots with the four-model combination helps when proceeds can be recycled every five minutes. Run `python3 research/r35/verify-merchant-accounts.py` to reconcile the short starts and continuous comparisons.
+
+**How long to train.** Compare 16 training settings or separate new trades from newer item history. The [training guide](merchant_training/README.md) includes a reproducible eight-slot paper board and prediction checks. The [refit guide](merchant_refresh/README.md) explains how to add only completed orders before a new cutoff.
+
+Compare five ways to choose training quantities or [run the experiment](merchant_stacks/README.md).
+
+[Combine four estimates](merchant_agreement/README.md) to require every training length to give a bid a positive score. Compare the six rules and what replaced the Sunfire bids.
+
+**Try a funded paper board.** [Choose a playing schedule](FLIP_PLAN.md) and run `python -m ml.flip_plan "$MARKET" --capital 100m --style active --at latest` on a checkpointed Wiki market backup with the ML environment installed. Use `single` for one managed board, `fixed` for standing prices, or `overnight` with an evening date. The command checks cash, slots and shared allowances. It has no connection to the game.
+
+Test seven fill assumptions · Check actual stack quantities · December 12 progress from the first prompt · Test all 32 signal combinations · [Time and slot use](slot_time/README.md) · [Initial bids](entry_price/README.md) · Why lower bids can look too profitable
+
+**Flipping strategies, December 12.** Open the interactive study locally to compare GP, inventory, losing starts and the effect of removing a strong day. The research notes map guides and video segments to the features. [Rank a board](merchant/README.md) using price history, past outcomes for an item or the expected effect of later price changes. Separate models cover [passive ask prices](ask_choice/README.md), [overnight bids](overnight/README.md) and [raising an existing bid](revision/README.md). All are offline experiments. Historical evidence and limitations
+
+**Round-trip planner, December 12.** Run `python -m ml.roundtrip "$MARKET" --capital 14m --free 3 --at latest` on a checkpointed Wiki market backup with the ML environment installed. It recommends a funded set of items, quantities, bids and asks. It estimates partial sales, stock left over and after-tax GP per occupied slot-hour. Select `--market-only` for another player's session or `--passive` for fixed-price offers. The live advisor is unchanged. [Planner and training guide](roundtrip/README.md) · Funded comparisons and limitations
+
 Model fitting and evaluation run offline on checkpointed copies. The standalone hourly archive
 service retrieves official historical Wiki bars into the ML data folder. Its setup and rate limits
 appear under [Bounded official hourly pilot](#bounded-official-hourly-pilot). The research
