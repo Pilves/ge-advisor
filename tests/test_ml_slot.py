@@ -5,44 +5,23 @@ kept as history."""
 
 import hashlib
 import json
-import logging
 import math
-import os
-from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
-from test_end_of_session import NOW, save, setup  # noqa: F401 (setup: a fixture)
+from test_end_of_session import NOW, save  # noqa: F401 (setup: a fixture)
 from test_event_ledger import link, shown
-from test_ge_events import ITEM, T0, batch, partial_buy_cancelled, quick_sale
+from test_ge_events import ITEM, T0
 from test_ge_events import conn as events_conn  # noqa: F401 (a fixture)
 
-from ge_advisor import (
-    bid_test,
-    db,
-    event_ledger,
-    ge_events,
-    ml_live,
-    offer_ledger,
-    screener,
-    settings,
-)
+from ge_advisor import event_ledger, offer_ledger
 from ge_advisor.config import Config
 from ge_advisor.engine import max_order, ml_slot
 from ge_advisor.engine.model import Candidate, Context, Params
-from ge_advisor.web import cockpit
-from ge_advisor.web.app import create_app
 
 FIXTURES = Path(__file__).parent / "fixtures" / "ml_slot"
 MODEL = "warm-20261120-6b4032099fb7"
-
-
-@pytest.fixture(autouse=True)
-def _fresh_model_cache(monkeypatch):
-    monkeypatch.setattr(ml_live, "_cache", None)
-    monkeypatch.setattr(ml_live, "_reported", None)
 
 
 def sealed() -> ml_slot.Ranker:
@@ -226,193 +205,11 @@ def test_next_up_rows_are_the_models_best_of_the_next_up_pool():
 # --- the published model ---------------------------------------------------------------------
 
 
-def publish(folder: Path, *, model_id=MODEL, weights=None, **pointer):
-    folder.mkdir(parents=True, exist_ok=True)
-    data = (
-        (FIXTURES / "weights.json").read_bytes()
-        if weights is None
-        else json.dumps(weights).encode()
-    )
-    (folder / "weights.json").write_bytes(data)
-    body = {
-        "schema": ml_slot.SCHEMA,
-        "model_id": model_id,
-        "file": "weights.json",
-        "sha256": hashlib.sha256(data).hexdigest(),
-        "published_utc": "2026-11-20T10:10:24Z",
-        "evidence": "test",
-    } | pointer
-    (folder / ml_live.POINTER).write_text(json.dumps(body))
-    return folder
-
-
 def config(folder):
     return Config(ml_live_dir=folder)
 
 
-def test_the_published_model_is_read_once_and_a_new_pointer_takes_over(tmp_path, monkeypatch):
-    folder = publish(tmp_path / "live")
-    first = ml_live.current(config(folder))
-    assert first.model_id == MODEL and first.ranker == sealed()
-    reads = []
-    real = ml_live._read
-    monkeypatch.setattr(ml_live, "_read", lambda f: reads.append(f) or real(f))
-    assert ml_live.current(config(folder)) is first and reads == []
-    publish(folder, model_id="next", weights=splitter())
-    stamp = os.stat(folder / ml_live.POINTER)
-    os.utime(folder / ml_live.POINTER, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 10**9))
-    second = ml_live.current(config(folder))
-    assert second.model_id == "next" and len(reads) == 1
-
-
-def test_off_unset_and_nothing_valid_published_means_no_model(tmp_path, caplog):
-    assert ml_live.current(Config()) is None
-    caplog.set_level(logging.INFO, logger="ge_advisor.ml_live")
-    cases = {
-        "missing": lambda f: None,
-        "empty": lambda f: f.mkdir(),
-        "not json": lambda f: (f.mkdir(), (f / ml_live.POINTER).write_text("{")),
-        "schema": lambda f: publish(f, schema="native-warm-eleven-v2"),
-        "digest": lambda f: publish(f, sha256="0" * 64),
-        "path": lambda f: publish(f, file="../weights.json"),
-        "no id": lambda f: publish(f, model_id=""),
-        "weights": lambda f: publish(f, weights={"base": 1.0, "trees": []}),
-        "missing weights": lambda f: (publish(f), (f / "weights.json").unlink()),
-    }
-    for name, make in cases.items():
-        folder = tmp_path / name.replace(" ", "-")
-        make(folder)
-        caplog.clear()
-        for _ in range(3):
-            assert ml_live.current(config(folder)) is None, name
-        assert len([r for r in caplog.records if "ML slot off" in r.message]) == 1, name
-
-
 # --- the cockpit -----------------------------------------------------------------------------
-
-
-@pytest.fixture
-def engine(setup, monkeypatch, tmp_path):  # noqa: F811 (the imported fixture)
-    cfg, _ = setup
-
-    def run_screen(conn, now, cfg_, params, ctx, mode="session", **kw):
-        return screen(ctx, params), {"newest_ts": NOW - 400, "free_slots": ctx.slots}
-
-    monkeypatch.setattr(screener, "run_screen", run_screen)
-    folder = publish(tmp_path / "live", weights=splitter())
-    return cfg, replace(cfg, ml_live_dir=folder)
-
-
-def buy_section(cfg):
-    with TestClient(create_app(cfg, run_ingest=False, clock=lambda: NOW)) as client:
-        return client.get("/flip/section/buy").text
-
-
-def test_off_or_without_a_valid_model_buy_now_is_exactly_as_before(engine, tmp_path):
-    off, on = engine
-    save(off, {0: ("BUYING", 1001, 5_000, 100, 0, 0)}, cash=7_000_000)
-    before = buy_section(off)
-    assert before.count('<tbody id="plan-') == 7
-    for broken in ("empty", "schema"):
-        folder = tmp_path / broken
-        folder.mkdir() if broken == "empty" else publish(folder, schema="other")
-        assert buy_section(replace(on, ml_live_dir=folder)) == before
-    with closing(db.account_connection(off)) as conn:
-        assert conn.execute("SELECT count(*) FROM settings WHERE key LIKE 'ml%'").fetchone()[0] == 0
-
-
-def test_buy_now_is_the_models_plan_and_ideas_keep_one_slot_sizing(engine):
-    off, on = engine
-    save(on, {0: ("BUYING", 1001, 5_000, 100, 0, 0)}, cash=7_000_000)
-    with closing(db.account_connection(on)) as conn:
-        conn.execute("BEGIN")
-        c = cockpit.Cockpit(conn, NOW, on, {})
-        assert c.budget["slots"] == 7
-        assert sorted(r.item_id for r in c.plan_rows) == [2001, 2002, 2006, 2007, 2009, 2010, 2011]
-        assert all(r.qty == 1_000_000 // r.bid for r in c.plan_rows)
-        ideas = {i.item_id: i for i in c.ideas}
-        # 2003..2005 were the engine's own picks; More ideas shows them as screened for one slot.
-        assert {2003, 2004, 2005, 2008, 2012} <= set(ideas)
-        assert all(
-            ideas[i].qty == 1_000_000 // ideas[i].bid and not ideas[i].selected for i in ideas
-        )
-        assert all(f["in_plan"] == (f["item_id"] in {r.item_id for r in c.plan_rows})
-                   for f in c.volume_flips)  # fmt: skip
-    body = buy_section(on)
-    assert body.count('<tbody id="plan-') == 7 and "ml-slot" not in body
-    assert "7 offers</b> for 7 slots" in body
-    with closing(db.account_connection(on)) as conn:
-        stamped = conn.execute(
-            "SELECT count(*) FROM screener_recommendations WHERE ml_model IS NOT NULL"
-        ).fetchone()[0]
-        recorded = {
-            r[0]
-            for r in conn.execute(
-                "SELECT item_id FROM screener_recommendations WHERE record_only IS NULL"
-            )
-        }
-        all_from = conn.execute(
-            "SELECT value_json FROM settings WHERE key = ?", (ml_live.ALL_KEY,)
-        ).fetchone()
-    assert stamped == 0 and recorded == {2001, 2002, 2006, 2007, 2009, 2010, 2011}
-    assert json.loads(all_from[0]) == NOW
-    # The same rows from the engine alone: the first seven, as before.
-    with closing(db.account_connection(off)) as conn:
-        conn.execute("BEGIN")
-        assert [r.item_id for r in cockpit.Cockpit(conn, NOW, off, {}).plan_rows] == list(
-            range(2001, 2008)
-        )
-
-
-def test_with_every_slot_taken_the_next_up_rows_are_the_models(engine):
-    off, on = engine
-    save(on, {i: ("BUYING", 1001 + i, 5_000, 100, 0, 0) for i in range(8)}, cash=7_000_000)
-    with closing(db.account_connection(on)) as conn:
-        conn.execute("BEGIN")
-        c = cockpit.Cockpit(conn, NOW, on, {})
-        assert c.next_up is not None and not c.plan_rows
-        assert [r.item_id for r in c.next_up_rows] == [2006, 2007, 2001]
-        screened = {r.item_id: r for r in c.candidates}
-        assert all((r.bid, r.qty) == (screened[r.item_id].bid, screened[r.item_id].qty)
-                   for r in c.next_up_rows)  # fmt: skip
-        d = cockpit.Cockpit(conn, NOW, off, {})
-        assert [r.item_id for r in d.next_up_rows] == [2001, 2002, 2003]
-
-
-@pytest.mark.parametrize(
-    ("slots", "rows"),
-    [({0: ("BUYING", 1001, 5_000, 100, 0, 0)}, "plan"),
-     ({i: ("BUYING", 1001 + i, 5_000, 100, 0, 0) for i in range(8)}, "next_up")],
-)  # fmt: skip
-def test_with_the_bid_life_set_the_ranker_is_not_consulted(engine, monkeypatch, slots, rows):
-    # Its inputs (E_buy and the rest) were fitted on the half-session buy window (r68 P1).
-    _, on = engine
-    real = settings.load_params
-    life = replace(real("session"), bid_life_min=10.0)
-    monkeypatch.setattr(
-        settings, "load_params", lambda mode="session": life if mode == "session" else real(mode)
-    )
-    monkeypatch.setattr(ml_live, "current", lambda cfg: pytest.fail("the ranker was consulted"))
-    save(on, slots, cash=7_000_000)
-    with closing(db.account_connection(on)) as conn:
-        conn.execute("BEGIN")
-        c = cockpit.Cockpit(conn, NOW, on, {})
-        assert c.params.bid_life_min == 10.0 and c.model is None
-        # The engine's own order, as with the setting unset.
-        if rows == "plan":
-            assert [r.item_id for r in c.plan_rows] == list(range(2001, 2008))
-        else:
-            assert [r.item_id for r in c.next_up_rows] == [2001, 2002, 2003]
-
-
-def test_a_what_if_plan_is_the_models_too(engine):
-    _, on = engine
-    save(on, {}, cash=7_000_000)
-    with closing(db.account_connection(on)) as conn:
-        conn.execute("BEGIN")
-        c = cockpit.Cockpit(conn, NOW, on, {"budget": "3000000", "slots": "3"})
-        # Pool 2001..2007: 2006 and 2007 score, then the engine's first.
-        assert sorted(r.item_id for r in c.plan_rows) == [2001, 2006, 2007]
 
 
 # --- recording and linking -------------------------------------------------------------------
@@ -471,66 +268,6 @@ def recommend(conn, rec_id, shown_ts, *, ml_model=None, bid=976):
         )
 
 
-def test_the_record_compares_ml_buys_with_the_engines(events_conn):  # noqa: F811
-    conn = events_conn
-    placed = T0 // 1000
-    with conn:
-        conn.execute(
-            "INSERT INTO settings (key, value_json) VALUES (?, ?)",
-            (ml_live.STARTED_KEY, json.dumps(placed - 600)),
-        )
-    recommend(conn, 1, placed - 120, ml_model=MODEL)
-    # The ML buy: 40 bought for 39,040, cleared, then all 40 sold at 1,100 (slot 4).
-    events = partial_buy_cancelled() + quick_sale(100)
-    # Later an engine row of the same item, and a buy from it that is still held.
-    recommend(conn, 2, placed + 1_000)
-    events += partial_buy_cancelled(s=1_100, slot=5, qty=10, gp=9_760)
-    ge_events.save(conn, batch(events), placed + 2_000)
-    linked = conn.execute(
-        "SELECT offer_id, rec_id, ml_model, bid_test FROM event_offer_links ORDER BY offer_id"
-    ).fetchall()
-    assert [tuple(r) for r in linked] == [(1, 1, MODEL, None), (9, 2, None, 1)]
-    now = placed + 3_600
-    rec = ml_live.record(conn, now)
-    profit = 40 * 1_100 - 40 * 22 - 39_040
-    (ml,) = rec["models"]
-    assert ml == {
-        "model_id": MODEL, "offers": 1, "completed": 1, "profit_gp": profit, "held": 0,
-        "slot_s": 25 + 4, "gp_per_slot_hour": round(profit * 3600 / 29),
-    }  # fmt: skip
-    engine = rec["engine"]
-    assert (engine["offers"], engine["completed"], engine["profit_gp"], engine["held"]) == (
-        1, 0, 0, 10
-    )  # fmt: skip
-    assert engine["slot_s"] == 25 and engine["gp_per_slot_hour"] == 0
-    # The ML buy is not in the bid placement test's count.
-    assert sum(bid_test.counts(conn).values()) == 1
-    # Once the model chose every slot (DECISIONS 185) the engine row stops: its later buys carry
-    # no ML stamp, so they would count as the engine's.
-    with conn:
-        ml_live.mark_all_started(conn, placed + 1_000)
-    rec = ml_live.record(conn, now)
-    assert rec["until"] == placed + 1_000 and rec["models"] == [ml]
-    assert rec["engine"]["offers"] == 0
-
-
-def test_calibration_keeps_the_ml_slot_record_as_history(engine):
-    off, on = engine
-    save(on, {}, cash=7_000_000)
-    with TestClient(create_app(off, run_ingest=False, clock=lambda: NOW)) as client:
-        assert 'id="ml-slot"' not in client.get("/calibration").text
-    with closing(db.account_connection(on)) as conn, conn:
-        conn.execute(
-            "INSERT INTO settings (key, value_json) VALUES (?, ?)",
-            (ml_live.STARTED_KEY, json.dumps(NOW - 86_400)),
-        )
-    with TestClient(create_app(on, run_ingest=False, clock=lambda: NOW)) as client:
-        client.get("/flip/section/buy")  # records the model's plan: the ML slot's record ends
-        page = client.get("/calibration").text
-    assert 'id="ml-slot-h">ML slot<' in page and ">Engine<" in page
-    assert "while one slot was the model's" in page
-
-
 def test_compose_keeps_the_model_mounted_read_only_but_unset_in_both_services():
     # DECISIONS 197: the ranker is off; the mount stays so turning it back on is one line each.
     lines = (Path(__file__).parents[1] / "compose.yaml").read_text().splitlines()
@@ -547,14 +284,3 @@ def test_fixture_copy_is_the_published_sealed_weights():
     data = (FIXTURES / pointer["file"]).read_bytes()
     assert pointer["schema"] == ml_slot.SCHEMA
     assert hashlib.sha256(data).hexdigest() == pointer["sha256"]
-
-
-def test_weights_written_after_the_pointer_are_picked_up(tmp_path):
-    folder = publish(tmp_path / "live")
-    good = (folder / "weights.json").read_bytes()
-    (folder / "weights.json").write_bytes(b"{}")  # the pointer is ahead of its weights
-    assert ml_live.current(config(folder)) is None
-    (folder / "weights.json").write_bytes(good)
-    assert ml_live.current(config(folder)).model_id == MODEL
-    (folder / "weights.json").unlink()
-    assert ml_live.current(config(folder)) is None

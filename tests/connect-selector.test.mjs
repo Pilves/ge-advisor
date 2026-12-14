@@ -59,7 +59,7 @@ test('Choose again, change account and reconnect follow the displayed folder', a
       return request;
     },
   };
-  const source = await readFile(new URL('../src/ge_advisor/web/static/connect.js', import.meta.url));
+  const source = await readFile(new URL('../crates/ge-web/static/connect.js', import.meta.url));
   const { connect, disconnect } = await import('data:text/javascript;base64,' + source.toString('base64'));
   const pick = element('c-account');
   const labels = () => pick.options.map(o => o.text);

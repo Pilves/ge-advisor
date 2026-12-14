@@ -1,18 +1,11 @@
 """The silent-log warning (r68 U4): stretches GE Bridge's log may have missed trades in, from a
 login while a session was open (a missed logout) and from offers whose slot moved on unseen."""
 
-from contextlib import closing
-from datetime import datetime
-from zoneinfo import ZoneInfo
-
-from fastapi.testclient import TestClient
-from test_end_of_session import NOW as PAGE_NOW
-from test_end_of_session import save, setup  # noqa: F401 (setup: a fixture)
+from test_end_of_session import save  # noqa: F401 (setup: a fixture)
 from test_ge_events import ITEM, NOW, OTHER, T0, batch, offer_event
 from test_ge_events import conn as events_conn  # noqa: F401 (a fixture)
 
-from ge_advisor import bridge_views, db, ge_events
-from ge_advisor.web.app import create_app
+from ge_advisor import bridge_views, ge_events
 
 
 def mark(kind, s):
@@ -82,43 +75,3 @@ def test_the_window_is_the_last_day_exactly(events_conn):  # noqa: F811
     gap = [{"start": end - 600, "end": end, "missed": False}]
     assert bridge_views.log_gaps(events_conn, end + bridge_views.GAP_WINDOW_S) == gap
     assert bridge_views.log_gaps(events_conn, end + bridge_views.GAP_WINDOW_S + 1) == []
-
-
-def test_sell_and_offers_says_so_from_the_stored_log(setup):  # noqa: F811
-    cfg, _ = setup
-    save(cfg, {})
-    first = (PAGE_NOW - 3_600) * 1000
-    events = [{"t": first, "type": "login"}, {"t": first + 900_000, "type": "login"}]
-    with closing(db.account_connection(cfg)) as conn:
-        ge_events.save(conn, batch(events), PAGE_NOW)
-    with TestClient(create_app(cfg, run_ingest=False, clock=lambda: PAGE_NOW)) as client:
-        page = client.get("/flip/section/sell").text
-    zone = ZoneInfo(cfg.display_tz)
-    start, end = (datetime.fromtimestamp(t / 1000, zone).strftime("%a %H:%M")
-                  for t in (first, first + 900_000))  # fmt: skip
-    assert (
-        f'<p class="empty small" id="log-gaps">GE Bridge stopped without a logout between {start} '
-        f"and {end}: trades then may be missing.</p>"
-    ) in page
-
-
-def test_sell_and_offers_says_so_plainly(setup, monkeypatch):  # noqa: F811
-    cfg, _ = setup
-    save(cfg, {})
-    gaps = [
-        {"start": PAGE_NOW - 7_200, "end": PAGE_NOW - 3_600, "missed": True},
-        {"start": PAGE_NOW - 20_000, "end": PAGE_NOW - 19_000, "missed": False},
-    ]
-    monkeypatch.setattr(bridge_views, "log_gaps", lambda conn, now: gaps)
-    with TestClient(create_app(cfg, run_ingest=False, clock=lambda: PAGE_NOW)) as client:
-        page = client.get("/flip/section/sell").text
-    assert '<p class="empty small" id="log-gaps">GE Bridge missed some trades between ' in page
-    assert "(1 more in the last day)." in page
-    gaps[:] = gaps[1:]
-    with TestClient(create_app(cfg, run_ingest=False, clock=lambda: PAGE_NOW)) as client:
-        page = client.get("/flip/section/sell").text
-    assert "GE Bridge stopped without a logout between " in page
-    assert ": trades then may be missing." in page
-    gaps.clear()
-    with TestClient(create_app(cfg, run_ingest=False, clock=lambda: PAGE_NOW)) as client:
-        assert 'id="log-gaps"' not in client.get("/flip/section/sell").text

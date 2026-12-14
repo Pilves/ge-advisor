@@ -36,7 +36,7 @@ directory. Every poll retries the newest main. A healthy release removes the fil
 failure during the switch pauses automatic promotions. Inspect the logs and use rollback
 if needed, including when the public and private versions differ.
 
-A revision that changes only documentation (`*.md` outside `src/`), `research/`, `ml/`, `tests/`, `recon/`, `public/` or the hand-installed units under `deploy/` changes nothing in the image, the Compose definitions or the collector script. The updater then builds nothing and leaves both services running. It records the revision and the live revision it was compared with in `checked.json` in the release directory and logs it once. The next revision that changes anything else is released as usual, with every change since the live revision.
+A revision that changes only documentation (`*.md` outside `src/` and `crates/`), `research/`, `ml/`, `tests/`, `recon/`, `public/` or the hand-installed units under `deploy/` changes nothing in the image, the Compose definitions or the collector script. The updater then builds nothing and leaves both services running. It records the revision and the live revision it was compared with in `checked.json` in the release directory and logs it once. The next revision that changes anything else is released as usual, with every change since the live revision.
 
 ## First Rust promotion
 
@@ -51,9 +51,11 @@ install -Dm755 deploy/update.py "$HOME/.local/bin/ge-advisor-update"
 ```
 
 Keep the previous image and verify that the SQL migrations still match the running
-release. On a development host, use a checkpointed market copy and two local image
-tags to rehearse startup, health checks, backup and rollback. This creates disposable
-volumes and runs with the network disabled.
+release. The promotion is complete. The rehearsal scripts below were removed with the
+Python application (DECISIONS 219). The `archive/python-app` tag keeps them. On a
+development host, they used a checkpointed market copy and two local image tags to
+rehearse startup, health checks, backup and rollback. They created disposable volumes
+and ran with the network disabled.
 
 ```sh
 uv run --frozen --group ml python -m scripts.rust_release_smoke "$snapshot" \

@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from datetime import datetime as datetime
 
 from ge_advisor.engine._bridge import call
-
 from ge_advisor.engine.features import HOUR
 
 

@@ -4,7 +4,6 @@ from collections.abc import Sequence
 
 from ge_advisor.engine._bridge import call, candidate
 from ge_advisor.engine._bridge import rank as _rank
-
 from ge_advisor.engine.model import Candidate, Context, ItemData, Params
 
 BETA = 0.765

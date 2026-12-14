@@ -1,4 +1,5 @@
-//! Offline equivalent of scripts/rust_baseline.py::_hourly. The driver
+//! Offline equivalent of scripts/rust_baseline.py::_hourly (archive/python-app
+//! tag). The driver
 //! creates the disposable account and a private copy of the market.
 use ge_core::{features::HOUR, model::Bucket};
 use ge_screen::screener::{Baselines, load_baseline};

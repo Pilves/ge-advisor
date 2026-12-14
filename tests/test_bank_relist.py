@@ -9,24 +9,22 @@ the units list at that ask again once buyers pay it."""
 from dataclasses import replace
 
 from test_hold_clock import CLOCK, NEWEST, NOW, H, P, sell
-from test_web_trade_log import (  # noqa: F401 (fixtures)
+from trade_fixture import (  # noqa: F401 (fixtures)
     WHIP,
     T,
     _empty_screen_cache,
     bridge,
     cfg,
-    client,
     clock,
     conn,
     screen,
     seed_market,
 )
 
-from ge_advisor import db, ge_bridge
+from ge_advisor import db
 from ge_advisor.engine import verdict
 from ge_advisor.engine.model import Bucket
 from ge_advisor.engine.tax import break_even_ask, net_proceeds
-from ge_advisor.web import cockpit, trade_log
 
 ON = replace(P, bank_relist=True)
 OLD = NOW - 3 * H  # a placement past the two-hour patience
@@ -142,7 +140,7 @@ def test_units_stay_off_until_rested_and_without_buyers_or_gain():
 
 # --- the ledger and the page -----------------------------------------------------------------
 
-N = T + 13  # test_web_trade_log's NOW
+N = T + 13  # trade_fixture's NOW
 TBOW = 20997
 SOLD_AT = 1_200  # the whip's ask; seed_market has buyers at 1,100
 
@@ -175,45 +173,6 @@ def buyers_pay(conn, item, price, minutes=30, low=None):
         db.upsert_buckets(conn, "5m", ts, [(item, float(price), 400, low, 400)])
 
 
-def view(conn, cfg, params, inventory, slots=None, bankroll=None):
-    bridge(conn, (N - 1, slots or {}, inventory))
-    snap = trade_log.Snapshot(conn, N, cfg, params, frozenset())
-    ge = ge_bridge.load(conn, N)
-    held = trade_log.holdings_view(snap, ge, bankroll)
-    return held, trade_log.slot_board(snap, ge), (snap, ge)
-
-
-def test_units_off_a_cancelled_sell_wait_off_the_list_and_keep_no_slot(conn, cfg):
-    seed_market(conn)
-    banked(conn)
-    off, _, (snap, ge) = view(conn, cfg, P, [(WHIP, 5)])
-    assert "banked" not in off and "banked" not in off["rows"][0]
-    assert off["rows"][0]["verdict"] == "list"
-    assert trade_log.reserved_sell_slots(snap, ge, None) == 1
-    on, _, (snap, ge) = view(conn, cfg, ON, [(WHIP, 5)])
-    (row,) = on["rows"]
-    assert on["banked"] == [row]
-    assert (row["banked"]["ask"], row["banked"]["relist"]) == (SOLD_AT, False)
-    assert "No buyer paid 1,200" in row["banked"]["reasons"][0]
-    assert trade_log.reserved_sell_slots(snap, ge, None) == 0
-    assert cockpit.action_rows([], on, False) == []
-    assert [r["item_id"] for r in cockpit.action_rows([], off, False)] == [WHIP]
-
-
-def test_once_buyers_pay_the_ask_the_units_list_at_it_again(conn, cfg):
-    seed_market(conn)
-    banked(conn)
-    buyers_pay(conn, WHIP, SOLD_AT)
-    on, _, (snap, ge) = view(conn, cfg, ON, [(WHIP, 5)])
-    (row,) = on["rows"]
-    assert on["banked"] == [] and row["banked"]["relist"] is True
-    assert (row["verdict"], row["suggested_ask"], row["basis"]) == ("list", SOLD_AT, "relist")
-    assert row["expected_profit_gp"] == 5 * (net_proceeds(SOLD_AT) - 1_000)
-    (action,) = cockpit.action_rows([], on, False)
-    assert (action["needs"], action["to_list"]) == (True, 5)
-    assert trade_log.reserved_sell_slots(snap, ge, None) == 1
-
-
 def cancelled_after(conn, listed_s, ask=SOLD_AT):
     """Five whips bought, listed at `ask` and cancelled `listed_s` later, an hour ago."""
     offer = (WHIP, ask, 5, 0, 0)
@@ -227,78 +186,6 @@ def cancelled_after(conn, listed_s, ask=SOLD_AT):
     )
 
 
-def test_a_first_listing_cancelled_inside_its_two_hours_is_not_banked(conn, cfg):
-    seed_market(conn)
-    cancelled_after(conn, 2 * H - 60)  # a change of price or of mind, not the Take off call
-    held, _, _ = view(conn, cfg, ON, [(WHIP, 5)])
-    assert held["banked"] == [] and "banked" not in held["rows"][0]
-    assert held["rows"][0]["verdict"] == "list"
-
-
-def test_one_cancelled_at_two_hours_is(conn, cfg):
-    seed_market(conn)
-    cancelled_after(conn, 2 * H)
-    held, _, _ = view(conn, cfg, ON, [(WHIP, 5)])
-    assert held["banked"] == held["rows"] and held["rows"][0]["banked"]["ask"] == SOLD_AT
-
-
-def test_a_small_leftover_is_folded_away_as_before_and_takes_no_relist_turn(conn, cfg):
-    seed_market(conn)
-    banked(conn)
-    buyers_pay(conn, WHIP, SOLD_AT)
-    held, _, _ = view(conn, cfg, ON, [(WHIP, 5)], bankroll=10**9)
-    assert held["rows"] == [] and held["banked"] == []
-    assert [r["item_id"] for r in held["leftovers"]] == [WHIP]
-    assert "banked" not in held["leftovers"][0]
-
-
-def test_the_hold_clock_keeps_its_units(conn, cfg):
-    seed_market(conn)
-    banked(conn)  # bought four hours ago
-    held, _, _ = view(conn, cfg, replace(ON, hold_market_h=3.0), [(WHIP, 5)])
-    assert held["banked"] == [] and "banked" not in held["rows"][0]
-    held, _, _ = view(conn, cfg, replace(ON, hold_market_h=5.0), [(WHIP, 5)])
-    assert held["banked"] == held["rows"]
-
-
-def test_the_same_units_at_another_price_are_a_new_listing_with_two_hours(conn, cfg):
-    two_banked(conn)
-    lower = {1: ("SELLING", TBOW, 2_250, 5, 0, 0)}  # not the 2,300 it came off at
-    bridge(conn, (N - 1_900, lower, [(WHIP, 5)]))
-    buyers_pay(conn, TBOW, 2_000, minutes=120)  # no buyer at it
-    held, (slot,), _ = view(conn, cfg, ON, [(WHIP, 5)], lower)
-    assert (slot["verdict"], slot["action"]) == ("hold", None)
-    # And it is no relist in progress: the whip takes its turn.
-    assert held["rows"][0]["banked"]["relist"] is True
-
-
-def test_a_relist_taken_off_after_thirty_minutes_is_banked_again(conn, cfg):
-    seed_market(conn)
-    banked(conn)
-    again = (WHIP, SOLD_AT, 5, 0, 0)
-    bridge(
-        conn,
-        (N - 50 * 60, {0: ("SELLING", *again)}, []),
-        (N - 16 * 60, {0: ("SELLING", *again)}, []),
-        (N - 15 * 60, {0: ("CANCELLED_SELL", *again)}, []),  # 35 minutes listed
-    )
-    held, _, _ = view(conn, cfg, ON, [(WHIP, 5)])
-    (row,) = held["banked"]
-    assert row["banked"]["at"] == N - 15 * 60 and "15 min to go" in row["banked"]["reasons"][0]
-
-
-def test_a_later_buy_of_the_item_ends_the_banked_state(conn, cfg):
-    seed_market(conn)
-    banked(conn)
-    bridge(
-        conn,
-        (N - 600, {1: ("BUYING", WHIP, 1_000, 3, 0, 0)}, [(WHIP, 5)]),
-        (N - 300, {1: ("BOUGHT", WHIP, 1_000, 3, 3, 3_000)}, [(WHIP, 5)]),
-    )
-    held, _, _ = view(conn, cfg, ON, [(WHIP, 8)])
-    assert held["banked"] == [] and "banked" not in held["rows"][0]
-
-
 def two_banked(conn):
     seed_market(conn)
     # An hourly two-sided bucket makes the bow a held row (bridge_views._tradeable).
@@ -307,61 +194,3 @@ def two_banked(conn):
     banked(conn, (0, WHIP, 1_000, SOLD_AT), (1, TBOW, 2_000, 2_300))
     buyers_pay(conn, WHIP, SOLD_AT)
     buyers_pay(conn, TBOW, 2_300)
-
-
-def test_one_lot_relists_at_a_time_the_best_score_first(conn, cfg):
-    two_banked(conn)
-    held, _, _ = view(conn, cfg, ON, [(WHIP, 5), (TBOW, 5)])
-    rows = {r["item_id"]: r for r in held["rows"]}
-    # Per unit the bow keeps 2,254 - 2,000 = 254 over its mark, the whip 1,176 - 1,000 = 176.
-    assert rows[TBOW]["banked"]["relist"] is True and rows[WHIP]["banked"]["relist"] is False
-    assert held["banked"] == [rows[WHIP]]
-    assert "another relist goes first" in rows[WHIP]["banked"]["reasons"][0]
-
-
-def test_a_resting_relist_blocks_the_next_and_comes_off_after_thirty_minutes(conn, cfg):
-    two_banked(conn)
-    relisted = {1: ("SELLING", TBOW, 2_300, 5, 0, 0)}
-    bridge(conn, (N - 1_900, relisted, [(WHIP, 5)]))
-    held, board, _ = view(conn, cfg, ON, [(WHIP, 5)], relisted)
-    (row,) = held["rows"]
-    assert row["banked"]["relist"] is False and held["banked"] == [row]
-    (slot,) = board
-    # Buyers paid 2,300 in the last half hour, so the relist is still inside its window.
-    assert (slot["item_id"], slot["verdict"]) == (TBOW, "at_market")
-    # The same listing with no buyer at it comes off at 30 minutes, where a first listing waits.
-    buyers_pay(conn, TBOW, 2_000, minutes=120)
-    _, (slot,), _ = view(conn, cfg, ON, [(WHIP, 5)], relisted)
-    assert (slot["verdict"], slot["action"]) == ("bank", "cancel")
-    _, (slot,), _ = view(conn, cfg, P, [(WHIP, 5)], relisted)
-    assert slot["verdict"] != "bank"
-
-
-def test_the_page_shows_the_take_off_step_and_the_waiting_units(client, conn, screen, set_params):
-    seed_market(conn)
-    banked(conn)
-    bridge(conn, (N - 1, {}, [(WHIP, 5)]))
-    page = client.get("/flip/section/sell").text
-    assert 'id="banked-lots"' not in page and 'id="held-4151"' in page
-    set_params(bank_relist=True)
-    page = client.get("/flip/section/sell").text
-    assert "1 item off the GE, waiting for buyers" in page and "relists at 1,200" in page
-    assert 'id="held-4151"' not in page
-
-
-def test_the_page_words_a_sell_past_its_two_hours_as_take_off(client, conn, screen, set_params):
-    seed_market(conn)
-    listed = {0: ("SELLING", WHIP, 1_150, 5, 0, 0)}
-    bridge(
-        conn,
-        (N - 3 * H - 100, {}),
-        (N - 3 * H, {0: ("BOUGHT", WHIP, 1_000, 5, 5, 5_000)}),
-        (N - 2 * H - 100, listed),
-        (N - 100, listed),
-    )
-    set_params(bank_relist=True)
-    row = client.get("/flip/section/sell").text.split('id="slot-0"', 1)[1].split("</tbody>")[0]
-    assert 'data-verdict="bank"' in row and ">Take off<" in row
-    assert "Cancel, keep the rest" in row and "relist at 1,150 when buyers pay it" in row
-    board = client.get("/positions").text.split('<section id="slot-board"', 1)[1]
-    assert "Take off: cancel and keep the rest (relist at 1,150 when buyers pay it)" in board

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 globalThis.document = {getElementById: () => null};
-const src = await readFile(new URL('../src/ge_advisor/web/static/account-access.js', import.meta.url), 'utf8');
+const src = await readFile(new URL('../crates/ge-web/static/account-access.js', import.meta.url), 'utf8');
 const {folderDigest,accountRequest} = await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'));
 const dir = v => ({getFileHandle: async name => {
   assert.equal(name, 'state.json');

@@ -1,23 +1,15 @@
 """One-GP trial. Use synthetic events through the real ledger and both HTTP entry points."""
 
-import hashlib
-import json
 import re
 from contextlib import closing
 
 import pytest
 import test_ge_events as history
-from fastapi.testclient import TestClient
-from test_checkin_web import AT, HOUR, ITEM, NOW, empty, populate, save
-from test_checkins import model
+from test_checkin_web import AT, HOUR, ITEM, NOW, populate
 
 from ge_advisor import checkin_trial as trial
 from ge_advisor import db, ge_events, ignore_list
-from ge_advisor.accounts import DEVICE_COOKIE, Registry
 from ge_advisor.config import Config
-from ge_advisor.web import checkins as web
-from ge_advisor.web.app import create_app
-from ge_advisor.web.public import account_config, create_public_app, provision
 
 ORIGIN = "https://trade.test"
 DUE = NOW + 1000
@@ -26,18 +18,10 @@ TERMS = ((ITEM, 4, 100),)
 
 
 @pytest.fixture()
-def cfg(tmp_path, monkeypatch):
+def cfg(tmp_path):
     cfg = Config(db_path=tmp_path / "market.db", checkin_dir=tmp_path / "models")
     cfg.checkin_dir.mkdir()
     populate(cfg)
-    weights = model()
-    for head in weights["heads"].values():
-        head.update(trees=[[[0]]] * 96)
-    weights["heads"]["upside"]["base"] = 0.8
-    encoded = json.dumps(weights).encode()
-    digest = hashlib.sha256(encoded).hexdigest()
-    monkeypatch.setattr(web, "WEIGHTS", digest)
-    (cfg.checkin_dir / (digest + ".json")).write_bytes(encoded)
     with closing(db.market_connection(cfg)) as conn:
         db.upsert_items(conn, [(ITEM + 1, "Second", True, 50, None, None, None)], NOW - HOUR)
         with conn:
@@ -217,25 +201,6 @@ def test_measured_profit_uses_linked_on_time_sales_net_of_tax(cfg, price, net):
         assert unpriced["profit"] is None and unpriced["rows"][0]["profit"] is None
 
 
-def test_offline_warning_and_trial_net_are_separate_from_account_sales(cfg):
-    with closing(db.account_connection(cfg)) as conn:
-        initial(conn)
-        register(conn, terms=(*TERMS, (ITEM + 1, 4, 100)))
-        observe(
-            conn,
-            order(10, bought=30, sold=21)
-            + order(20, item=ITEM + 1, bought=20, sold=18, sale_time=DUE + 90, since=DUE - 1),
-        )
-    with TestClient(create_app(cfg, clock=lambda: DUE + 300, run_ingest=False)) as c:
-        # Even when the market is stale, the player can read the saved trial.
-        text = c.get("/check-ins").text
-        assert "1 of 10 measured" in text
-        assert "1 bid unscored" in text
-        assert "21 of 100 units" in text
-        assert "+21 GP</b> on measured resales" in text
-        assert "+39 GP</b> on measured resales" not in text
-
-
 @pytest.mark.parametrize("fill, expected", [(379, True), (380, False), (900, False)])
 def test_ten_placements_count_zeroes_weight_by_units_and_ignore_the_eleventh(cfg, fill, expected):
     with closing(db.account_connection(cfg)) as conn:
@@ -301,98 +266,6 @@ def form(page, action):
     return dict(re.findall('name="(expires|token)" value="([^"]+)"', chunk))
 
 
-def test_http_requires_explicit_same_origin_save_and_an_unchanged_live_plan(cfg):
-    clock = [NOW]
-    save(cfg, empty())
-    app = create_app(cfg, clock=lambda: clock[0], run_ingest=False)
-    endpoint = "/check-ins/trial/save"
-    headers = {"origin": ORIGIN}
-    with TestClient(app, base_url=ORIGIN, follow_redirects=False) as c:
-        home = c.get("/check-ins")
-        assert "Track these bids" not in home.text
-        with closing(db.account_connection(cfg)) as conn:
-            initial(conn)
-        page = c.get("/check-ins")
-        assert "Track these bids" in page.text
-        assert 'data-copy="4"' in page.text and 'data-copy="50"' in page.text
-        data = form(page, "save")
-        for query in (
-            "?preview=1m",
-            "?method=rule",
-            "?layout=lunch",
-            "?sizing=single",
-            "?method=learned",
-        ):
-            assert "Track these bids" not in c.get("/check-ins" + query).text
-        assert c.get("/check-ins?prices=oops").status_code == 422
-        high = c.get("/check-ins?prices=higher")
-        assert 'data-copy="4"' not in high.text and 'data-copy="50"' in high.text
-        assert 'name="prices" value="higher"' in high.text
-        assert "Track these bids" not in high.text
-        assert c.post(endpoint, data=data).status_code == 403
-        assert (
-            c.post(endpoint, headers={"origin": "https://other.test"}, data=data).status_code == 403
-        )
-        assert (
-            c.post(
-                endpoint, headers=headers | {"sec-fetch-site": "cross-site"}, data=data
-            ).status_code
-            == 403
-        )
-        assert c.post(endpoint, headers=headers, data=data | {"token": "bad"}).status_code == 409
-        with closing(db.account_connection(cfg)) as conn:
-            assert not trial.view(conn, NOW)["plans"]
-            ignore_list.add(conn, ITEM, NOW)
-        assert c.post(endpoint, headers=headers, data=data).status_code == 409
-        with closing(db.account_connection(cfg)) as conn:
-            ignore_list.remove(conn, ITEM)
-        assert c.post(endpoint, headers=headers, data=data).status_code == 303
-        assert c.post(endpoint, headers=headers, data=data).status_code == 409
-        after = c.get("/check-ins")
-        assert "Saved for the 1 GP test" in after.text and "1 saved plan" in after.text
-        assert "1 saved plan" not in c.get("/check-ins?preview=15k").text
-        remove = form(after, "clear")
-        clock[0] += 181
-        assert c.post(endpoint, headers=headers, data=data).status_code == 409
-        clear = "/check-ins/trial/clear"
-        assert c.post(clear, headers=headers, data=remove).status_code == 409
-        paused = c.get("/check-ins")
-        assert paused.status_code == 503 and "Track these bids" not in paused.text
-        assert "1 saved plan" in paused.text and 'data-copy="' not in paused.text
-        remove = form(paused, "clear")
-        assert c.post(clear, headers=headers, data=remove).status_code == 303
-        assert "1 saved plan" not in c.get("/check-ins").text
-
-
-def test_account_specific_forms_and_access(cfg):
-    registry = Registry(cfg.db_path.parent / "registry.db", provision=lambda s: provision(cfg, s))
-    registry.initialize()
-    header = []
-    for i in ("1", "2", "3"):
-        cookie, _ = registry.connect(i * 64)
-        header.append({"origin": ORIGIN, "Cookie": f"{DEVICE_COOKIE}={cookie}"})
-        store = registry.device(cookie)
-        if i == "3":
-            continue
-        label = hashlib.sha256(("check-ins/v1/" + store).encode()).hexdigest()
-        flag = cfg.checkin_dir / "accounts" / label
-        flag.parent.mkdir(exist_ok=True)
-        flag.touch()
-        visitor = account_config(cfg, store)
-        save(visitor, empty())
-        with closing(db.account_connection(visitor)) as conn:
-            initial(conn)
-    app = create_public_app(cfg, registry=registry, origin=ORIGIN, clock=lambda: NOW)
-    with TestClient(app, base_url=ORIGIN, follow_redirects=False) as c:
-        endpoint = "/check-ins/trial/save"
-        data = form(c.get("/check-ins", headers=header[0]), "save")
-        assert c.post(endpoint, headers=header[2], data=data).status_code == 404
-        assert c.post(endpoint, headers=header[1], data=data).status_code == 409
-        assert c.post(endpoint, headers=header[0], data=data).status_code == 303
-        assert "1 saved plan" not in c.get("/check-ins", headers=header[1]).text
-        assert "1 saved plan" in c.get("/check-ins", headers=header[0]).text
-
-
 def test_wait_for_login_after_offline_deadline_and_check_continuity(cfg):
     from ge_advisor import allowance_events
 
@@ -411,89 +284,3 @@ def test_wait_for_login_after_offline_deadline_and_check_continuity(cfg):
                 (NOW + 3, allowance_events.CURSOR_KEY),
             )
         assert not trial.view(conn, DUE + 300)["count"]
-
-
-def test_pre_clear_form_cannot_recreate_the_trial_and_invalid_entries_can_be_removed(cfg):
-    save(cfg, empty())
-    with closing(db.account_connection(cfg)) as conn:
-        initial(conn)
-    app = create_app(cfg, clock=lambda: NOW, run_ingest=False)
-    with TestClient(app, base_url=ORIGIN, follow_redirects=False, headers={"origin": ORIGIN}) as c:
-        data = form(c.get("/check-ins"), "save")
-        assert c.post("/check-ins/trial/save", data=data).status_code == 303
-        clear = form(c.get("/check-ins"), "clear")
-        assert c.post("/check-ins/trial/clear", data=clear).status_code == 303
-        assert c.post("/check-ins/trial/save", data=data).status_code == 409
-        with closing(db.account_connection(cfg)) as conn, conn:
-            conn.execute("INSERT INTO settings VALUES(?,?)", (trial.KEY, "[false]"))
-        broken = c.get("/check-ins")
-        assert broken.status_code == 200 and "Could not read" in broken.text
-        assert "Track these bids" not in broken.text
-        assert c.post("/check-ins/trial/clear", data=form(broken, "clear")).status_code == 303
-        assert "Track these bids" in c.get("/check-ins").text
-
-
-def test_failed_measurement_filters_new_live_bids_and_paper_stays_independent(cfg):
-    save(cfg, empty())
-    # Ten fully observed and cancelled zero-fill bids from an earlier window.
-    events = []
-    data = []
-    for i in range(10):
-        terms = [(ITEM + 100 + i, 4, 100)]
-        data.append([NOW - 2000 + i, NOW - 1820 + i, NOW - 600, 0, terms])
-        events.extend(order(-1900 + 8 * i, item=ITEM + 100 + i))
-    events.insert(0, {"type": "start", "t": (NOW - 3000) * 1000})
-    with closing(db.account_connection(cfg)) as conn:
-        observe(conn, events, NOW)
-        with conn:
-            conn.execute("INSERT INTO settings VALUES(?,?)", (trial.KEY, json.dumps(data)))
-        assert trial.view(conn, NOW)["step_down"]
-    with TestClient(create_app(cfg, clock=lambda: NOW, run_ingest=False)) as c:
-        lower = c.get("/check-ins")
-        assert "Auto now skips bids below 50 GP" in lower.text
-        assert "10 of 10 measured" in lower.text and "0 of 1,000 units" in lower.text
-        assert 'data-copy="4"' not in lower.text and 'data-copy="50"' in lower.text
-        assert 'data-copy="4"' in c.get("/check-ins?prices=all").text
-        paper = c.get("/check-ins?preview=1m")
-        assert "10 of 10 measured" not in paper.text and f'data-item="{ITEM}"' in paper.text
-        high = c.get("/check-ins?preview=1m&prices=higher")
-        assert f'data-item="{ITEM}"' not in high.text
-        assert f'data-item="{ITEM + 1}"' in high.text and "prices=higher" in high.text
-
-
-def test_filter_reallocates_vacated_slots_without_changing_a_sell_quote(cfg):
-    from ge_advisor import checkin_account, checkin_market
-
-    data = empty()
-    for i in range(7):
-        data["slots"][i].update(state="BUYING", item_id=ITEM + 20 + i, price=10, qty=10)
-    save(cfg, data)
-    charts = checkin_market.Charts()
-    chart = charts.get(cfg, NOW, 12, 12, ("quartile",))
-    with closing(db.account_connection(cfg)) as conn:
-        account = checkin_account.account(conn, NOW, chart, "quartile")
-        assert account.free == 1
-        high = checkin_account.buy_plan(chart, account, "rule", None, skip_cheap=True)
-        assert len(high) == 1 and high[0].ticket.bid == 50
-        assert checkin_account.sale(chart, "quartile", ITEM, 100, 400)["ask"] == 5
-
-
-def test_newer_cash_snapshot_does_not_extend_saved_placement_window(cfg):
-    stamp = [NOW]
-    save(cfg, empty())
-    with closing(db.account_connection(cfg)) as conn:
-        initial(conn)
-    with TestClient(
-        create_app(cfg, clock=lambda: stamp[0], run_ingest=False),
-        base_url=ORIGIN,
-        headers={"origin": ORIGIN},
-    ) as c:
-        initial_form = form(c.get("/check-ins"), "save")
-        stamp[0] += 10
-        save(cfg, empty() | {"saved_at": stamp[0]}, stamp[0])
-        page = c.post("/check-ins/trial/save", data=initial_form)
-        assert page.status_code == 200 and "Saved for the 1 GP test" in page.text
-        assert f'data-expires="{initial_form["expires"]}"' in page.text
-        stamp[0] += 5
-        save(cfg, empty() | {"saved_at": stamp[0]}, stamp[0])
-        assert f'data-expires="{initial_form["expires"]}"' in c.get("/check-ins").text

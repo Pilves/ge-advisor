@@ -191,7 +191,8 @@ async fn no_writes_on_preload_what_if_aborted_body_or_expired_plan() -> Result<(
 }
 
 // Item/hour assignments at NOW are deterministic. These exercise the same cases as
-// test_web_bid_test.py through the router, including writes after the response body.
+// test_web_bid_test.py (archive/python-app tag) through the router, including
+// writes after the response body.
 async fn buy_and_drain(cfg: Config) -> Result<String> {
     let state = AppState::private(cfg, Arc::new(|| NOW as f64), Default::default(), None)?;
     let html = ok(&state.router(), "/flip/section/buy?wait=1").await;

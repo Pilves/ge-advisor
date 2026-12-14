@@ -1,5 +1,6 @@
 //! Run the real reviewed Avantoe recipe against the price and volume
-//! schedule in test_web_conversions.py. The regular reader uses a split DB.
+//! schedule from test_web_conversions.py at the archive/python-app tag. The
+//! regular reader uses a split DB.
 use ge_core::conversions::HOUR;
 use ge_screen::{Result, conversion_alerts as alerts};
 use ge_store::{

@@ -4,7 +4,6 @@ from collections.abc import Sequence
 from functools import lru_cache
 
 from ge_advisor.engine._bridge import call
-
 from ge_advisor.engine.model import Bucket
 
 TOUCH_EDGES_BP = (-100.0, -50.0, -10.0)

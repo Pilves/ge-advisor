@@ -4,7 +4,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from ge_advisor.engine._bridge import call as _native
-
 from ge_advisor.engine.features import BUCKET_5M, HOUR
 from ge_advisor.engine.model import Bucket
 

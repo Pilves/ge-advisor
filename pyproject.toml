@@ -7,11 +7,7 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi>=0.163.1",
     "httpx>=0.28.1",
-    "jinja2>=3.1.6",
-    "python-multipart>=0.0.34",
-    "uvicorn>=0.54.0",
 ]
 
 [build-system]
@@ -38,6 +34,10 @@ extend-exclude = ["recon"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.isort]
+# ge_advisor.engine's modules come from the ge-py wheel, not from src/.
+known-first-party = ["ge_advisor"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

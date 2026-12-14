@@ -5,11 +5,10 @@ from contextlib import closing
 
 import pytest
 
-from ge_advisor import bid_test, db, fill_record, ge_events
+from ge_advisor import db, fill_record, ge_events
 from ge_advisor.config import Config
 from ge_advisor.engine.max_order import BETA
 from ge_advisor.fill_record import MIN_OFFERS, Offer, kaplan_meier, leg, summary
-from ge_advisor.web.cockpit import fill_view
 
 
 def test_kaplan_meier_counts_censored_offers_only_while_they_were_open():
@@ -82,25 +81,6 @@ def numbers(**kw):
     return base | kw
 
 
-def test_fill_view_takes_each_legs_third_or_labels_the_curves_time_an_estimate():
-    record = summary(
-        [offer(first=30, pace=p) for p in (0.1, 1.0, 10.0) for _ in range(MIN_OFFERS)]
-        + [offer("sell", first=30, pace=0.5)] * 5
-    )
-    # 400 units at 300 per hour and beta: 400 / (0.765 x 300) = 1.74 h, the middle third.
-    view = fill_view(numbers(), 400, record)
-    assert fill_record.pace_h(400, 300.0, 12) == pytest.approx(400 / (BETA * 300))
-    assert view["buy"]["group"] == "middle" and view["buy"]["n"] == MIN_OFFERS
-    # Five asks are too few: the sell leg is the curve's time, marked as an estimate.
-    assert view["sell"] == {"estimate_h": 1.0} and view["dip"] is None
-    # The curve credits the bid with 50 of 1,200 instant-sells (4%): a dip bid.
-    low = fill_view(numbers(touch_buy=50.0), 400, record)
-    assert low["dip"] == {"n": 0, "filled": 0, "median_open_s": None, "expected_bought": 37.4}
-    assert fill_view(numbers(touch_buy=60.0), 400, record)["dip"] is not None  # 5%: at most
-    assert fill_view(numbers(touch_buy=61.0), 400, record)["dip"] is None
-    assert fill_view({"K": 12}, 400, record) is None  # Overnight rows have no touch numbers
-
-
 # --- reading the event log ----------------------------------------------------------------
 
 
@@ -142,31 +122,3 @@ def test_load_reads_placement_first_fill_and_the_stop_from_the_event_log(tmp_pat
     assert first.pace_h == pytest.approx(40 / (BETA * 600)) and not first.dip
     # At 950 it is 5% under: capture 0.01 of the hour's sellers, a dip bid, still unfilled.
     assert second.first is None and second.stop == t0 + 400 and second.dip
-
-
-@pytest.mark.parametrize(("eof", "expected_s"), [(True, 60), (False, 0)])
-def test_stalled_collector_stops_observation_at_its_confirmed_progress(tmp_path, eof, expected_s):
-    cfg = Config(db_path=tmp_path / "coverage.db")
-    t0 = 1794906000
-    with closing(db.connect(cfg.db_path)) as conn:
-        db.migrate(conn)
-        db.upsert_buckets(conn, "5m", t0 - 300, [(4151, 1100.0, 10, 1000.0, 10)])
-        events = [
-            {"t": (t0 - 10) * 1000, "type": "login"},
-            {"t": t0 * 1000, "type": "placed", "slot": 0, "itemId": 4151, "side": "buy",
-             "state": "BUYING", "price": 1001, "total": 40, "done": 0, "spent": 0},
-        ]  # fmt: skip
-        batch = {"from": 0, "to": 400, "anchor": "ab" * 32, "eof": eof,
-                 "read_at": (t0 + 60) * 1000, "skipped": 0, "events": events}  # fmt: skip
-        ge_events.save(conn, batch, t0 + 60)
-        (record,) = fill_record.offers(conn, t0 + 900, cfg)
-        assert record.stop == t0 + expected_s
-        offer_id = conn.execute("SELECT offer_id FROM event_offers").fetchone()[0]
-        picks = [(offer_id, "plus1", 1000.0)]
-        (test_buy,) = bid_test.load_buys(conn, t0 + 900, picks)
-        assert test_buy.stop == t0 + expected_s
-        if eof:
-            assert fill_record.offers(conn, t0 + 30, cfg)[0].stop == t0 + 30
-        conn.execute("DELETE FROM ge_bridge_event_cursor")
-        assert fill_record.offers(conn, t0 + 900, cfg) == []
-        assert bid_test.load_buys(conn, t0 + 900, picks) == []

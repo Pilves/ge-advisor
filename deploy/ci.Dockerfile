@@ -41,12 +41,10 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --group ml --no-install-project
 COPY --from=rust /wheels /wheels
 COPY . .
-RUN uv sync --frozen --group ml --no-editable
-RUN --network=none --mount=type=tmpfs,target=/tmp,size=1073741824 .venv/bin/ruff check . && .venv/bin/ruff format --check . \
-    && node --test tests/*.test.mjs && nice -n 10 .venv/bin/python -m pytest
-# Verify the published study interface independently. Keep the two
-# environments separate from editable source imports.
+# The engine exists only in Rust, so the tests import ge_advisor from the
+# wheel, never from an editable source install.
 RUN --network=none --mount=type=tmpfs,target=/tmp,size=1073741824 \
     uv pip install --offline --no-deps --reinstall --python .venv/bin/python /wheels/*.whl \
     && .venv/bin/python -c 'from ge_advisor import _ge; print(_ge.__file__)' \
-    && nice -n 10 .venv/bin/python -m pytest
+    && .venv/bin/ruff check . && .venv/bin/ruff format --check . \
+    && node --test tests/*.test.mjs && nice -n 10 .venv/bin/python -m pytest

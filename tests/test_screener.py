@@ -9,11 +9,11 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
-import test_web_trade_log as t
+import trade_fixture as t
 
-from ge_advisor import conversion_alerts, db, ge_bridge, reference_data, screener
+from ge_advisor import db, ge_bridge, reference_data, screener
 from ge_advisor.config import Config
-from ge_advisor.engine import indicators, overnight_rule
+from ge_advisor.engine import indicators
 from ge_advisor.engine.model import Bucket, Candidate, Context, Params
 
 H0 = 1794906000  # 2026-11-17T09:00Z
@@ -548,45 +548,6 @@ def test_cache_invalidates_when_history_is_repaired_or_backfilled(screen_db, mon
     assert run() is True
     db.record_fetch(screen_db, "1h", H0, NOW, 200, 3000, revised=1)
     assert run() is False
-
-
-@pytest.mark.parametrize(
-    ("hours", "read"),
-    [
-        pytest.param(
-            overnight_rule.TRAIL_DAYS * 24,
-            lambda c: screener.overnight_universe(c, NOW, CFG, 10_000_000),
-            id="universe",
-        ),
-        pytest.param(
-            indicators.WINDOW_H + indicators.FFILL_H,
-            lambda c: screener.relative_value(c, NOW, CFG).mids,
-            id="relative",
-        ),
-        pytest.param(
-            conversion_alerts.SPAN_H,
-            lambda c: conversion_alerts.hour_scan(c, NOW, CFG).newest,
-            id="conversions",
-        ),
-        pytest.param(
-            24,
-            lambda c: screener.hour_baselines(
-                c, frozenset({PRAYER3}), NOW, CFG, params(baseline_days=1)
-            )[PRAYER3],
-            id="overnight-baseline",
-        ),
-    ],
-)
-def test_hourly_cache_observes_backfill_in_suspect_warmup(conn, hours, read):
-    for ts in (T - 2 * H1, T - H1):
-        add(conn, "1h", ts, [row(PRAYER3), row(PRAYER4)], n_items=2)
-    assert read(conn)
-    # Backfill the three oldest warmup hours. With enough prior observations
-    # both recent hours are now visibly partial. No in-window data changed.
-    since = T - hours * H1
-    for offset in (24, 23, 22):
-        db.record_fetch(conn, "1h", since - offset * H1, NOW, 200, 5)
-    assert not read(conn)
 
 
 def test_dip_record_rechecks_backfilled_warmup(conn):

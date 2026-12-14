@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
 
-const code = await readFile(new URL('../src/ge_advisor/web/templates/_refresh_errors.js', import.meta.url), 'utf8');
+const code = await readFile(new URL('../crates/ge-web/templates/_refresh_errors.js', import.meta.url), 'utf8');
 function cockpit() {
   let now = 100_000;
   const doc = new EventTarget(), banner = {textContent: '', hidden: true};
@@ -101,7 +101,7 @@ test('transport failures and timeouts retry; denied, unrelated and mutation requ
   assert.equal(inlineValidation.isError, undefined);
 });
 
-const basePage = await readFile(new URL('../src/ge_advisor/web/templates/base.html', import.meta.url), 'utf8');
+const basePage = await readFile(new URL('../crates/ge-web/templates/base.html', import.meta.url), 'utf8');
 const sharedScript = basePage.match(/<script>([\s\S]*?)<\/script>/)[1];
 
 function pageHandlers(context = {}) {

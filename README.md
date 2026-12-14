@@ -71,9 +71,8 @@ FU_PUBLIC_CONFIG="$HOME/.ge-collector.json" FU_SSH_TARGET=your-game-pc python3 s
 
 ```sh
 scripts/rust-docker scripts/check-rust
-uv run --frozen --group ml pytest     # Python reference
 scripts/setup-rust-ml
-target/rust-ml/bin/python -m pytest   # same tests through the native engine
+target/rust-ml/bin/python -m pytest   # Python tests through the native engine
 node --test tests/*.test.mjs
 uv run ruff check . && uv run ruff format --check .
 ```
@@ -123,6 +122,6 @@ and arrives here with the next sync, so it is closed rather than merged.
 The code is under the [MIT licence](LICENSE). Prices come from the OSRS Wiki real-time prices
 API, a collaboration between the wiki and RuneLite. The API captures in `tests/fixtures/api/`
 and the item pictures the pages load come from the OSRS Wiki and stay under the wiki's own
-licence. The vendored htmx, idiomorph and uPlot scripts in `src/ge_advisor/web/static/` keep
+licence. The vendored htmx, idiomorph and uPlot scripts in `crates/ge-web/static/` keep
 their own licences. This project is not affiliated with or endorsed by Jagex. Old School RuneScape is a
 trademark of Jagex Ltd.

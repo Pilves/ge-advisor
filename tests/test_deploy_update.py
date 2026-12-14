@@ -22,7 +22,7 @@ def release(tmp_path, monkeypatch):
     monkeypatch.setattr(update, "live", lambda: ("a" * 40, "old-image", "live-data", []))
     # Each release changes application code unless a test says otherwise.
     monkeypatch.setattr(
-        update, "output", lambda *args: "src/ge_advisor/web/app.py\0" if "diff" in args else ""
+        update, "output", lambda *args: "src/ge_advisor/db.py\0" if "diff" in args else ""
     )
     monkeypatch.setattr(update, "run", lambda *args: None)
     monkeypatch.setattr(update, "compose", lambda *args: None)
@@ -193,6 +193,7 @@ def test_revision_outside_image_and_host_files_keeps_services(release, monkeypat
     "path",
     [
         "src/ge_advisor/web/static/notes.md",
+        "crates/ge-web/static/notes.md",
         "pyproject.toml",
         "uv.lock",
         "Dockerfile",
@@ -374,50 +375,6 @@ def test_distroless_snapshot_and_restore_use_image_entrypoint(tmp_path, monkeypa
     )
     assert "new:/data" in restore and f"{path}:/backup:ro" in restore
     assert restore[-6:] == ("tag", "backup", "restore", "/backup/set", "--owner", "10001:10001")
-
-
-def test_nested_python_rollback_uses_the_archived_image_and_a_private_stage(tmp_path, monkeypatch):
-    import sys
-    from contextlib import closing
-
-    from ge_advisor import accounts, db, storage_backup
-    from ge_advisor.config import Config
-
-    live = Config(db_path=tmp_path / "live/market.db")
-    db.initialize_storage(live)
-    accounts.Registry(accounts.registry_path(live)).initialize()
-    with closing(db.account_connection(live)) as conn, conn:
-        conn.execute("INSERT INTO settings VALUES ('synthetic','42')")
-    backup = tmp_path / "snapshot"
-    storage_backup.backup(live, backup / "set")
-    commands = []
-    monkeypatch.setattr(update, "output", lambda *args: "new")
-    monkeypatch.setattr(update, "run", lambda *args: commands.append(args))
-    monkeypatch.setattr(update, "rust_runtime", lambda image: False)
-    paths = ["GE_ACCOUNTS_DIR=/data", "GE_DB_PATH=/data/prices/market.db"]
-    previous = {"image": "old-python", "storage": paths, "backup": backup}
-    assert update.restore(previous) == "new"
-    (command,) = commands
-    assert "--network=none" in command and "new:/data" in command
-    assert f"{backup}:/backup:ro" in command
-    assert command[-5:-3] == ("old-python", "-ec")
-    assert '"$1" /data /backup/set && chown -R advisor:advisor /data' in command[-3]
-    assert command[-2] == "restore"
-    volume = tmp_path / "empty"
-    volume.mkdir()
-    cfg = Config(db_path=volume / "prices/market.db", accounts_dir=volume)
-    args = [sys.executable, "-c", command[-1], str(volume), str(backup / "set")]
-    env = {"GE_ACCOUNTS_DIR": str(volume), "GE_DB_PATH": str(cfg.db_path)}
-    subprocess.run(args, env=env, check=True)
-    assert accounts.registry_path(cfg).is_file()
-    assert {p.name for p in volume.iterdir()} == {"default.db", "prices"}
-    db.initialize_storage(cfg)
-    with closing(db.account_connection(cfg)) as conn:
-        row = conn.execute("SELECT value_json FROM settings WHERE key='synthetic'").fetchone()
-        assert row[0] == "42"
-    # The updater may never merge a second restore into a populated volume.
-    retry = subprocess.run(args, env=env, capture_output=True)
-    assert retry.returncode and b"new empty volume" in retry.stderr
 
 
 def test_separate_python_restore_keeps_the_existing_cli(monkeypatch):

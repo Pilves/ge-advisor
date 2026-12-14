@@ -3,10 +3,9 @@
 from collections.abc import Sequence
 from datetime import datetime as datetime
 
+from ge_advisor.engine import filters
 from ge_advisor.engine._bridge import call, candidate, numbers
 from ge_advisor.engine._bridge import rank as _rank
-
-from ge_advisor.engine import filters
 from ge_advisor.engine.fill import touch_volume as touch_volume
 from ge_advisor.engine.model import Bucket, Candidate, Context, ItemData, Params, UpdateWindow
 from ge_advisor.engine.tax import off_round_ask

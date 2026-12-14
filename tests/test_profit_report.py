@@ -4,12 +4,10 @@ its agreement with the cockpit strip, and the /pnl and /pnl/ledger pages."""
 from contextlib import closing
 
 import pytest
-from fastapi.testclient import TestClient
 from store_fixture import seed_connection
 
 from ge_advisor import bridge_views, db, ge_events
 from ge_advisor.config import Config
-from ge_advisor.web.app import create_app
 
 T = 1_794_906_000  # 2026-11-17T09:00Z (11:00 in Tallinn)
 BASE = T - 86_400  # the log starts the day before
@@ -202,50 +200,6 @@ def test_unsold_stock_and_the_marked_curve_agree(cfg):
     assert max(curve["unpriced"]) == 0  # the (1)-dose is priced through the (3)
 
 
-def test_ge_bought_bonds_keep_cost_and_quantity_without_claiming_exit_profits(cfg):
-    before = report(cfg)
-    bond = 13190
-    with closing(seed_connection(cfg)) as conn:
-        db.upsert_items(conn, [(bond, "Old school bond", False, 100, None, None, None)], BASE)
-        for ts in range(LAST // 300 * 300, NOW, 300):
-            db.upsert_buckets(conn, "5m", ts, [(bond, 10_541_265, 4, 10_390_653, 2)])
-        offset = ge_events.cursor(conn)["offset"]
-        events = trade(LAST + 60, 7, "buy", bond, 10_101_000, 2, 20_202_000)
-        saved = ge_events.save(
-            conn,
-            {
-                "from": offset,
-                "to": offset + 500,
-                "anchor": "bc" * 32,
-                "eof": True,
-                "read_at": NOW * 1000,
-                "skipped": 0,
-                "events": events,
-            },
-            NOW,
-        )
-        assert saved["inserted"] == len(events)
-
-    after = report(cfg)
-    bond_row = next(row for row in after["items"] if row["item_id"] == bond)
-    assert (bond_row["held"], bond_row["units"]) == (2, 0)
-    old, stock = before["unsold"], after["unsold"]
-    assert (stock["units"], stock["cost_gp"]) == (old["units"] + 2, old["cost_gp"] + 20_202_000)
-    assert stock["unpriced_items"] == old["unpriced_items"] + 1
-    for key in ("at_bid_gp", "priced_cost_gp", "at_ask_gp", "priced_ask_cost_gp"):
-        assert stock[key] == old[key]
-    for key in ("realised", "marked"):
-        assert after["curve"][key] == before["curve"][key]
-    assert after["curve"]["unpriced"][-1] == before["curve"]["unpriced"][-1] + 1
-    group = next(row for row in after["picks"] if row["status"] == "none")
-    assert group["held_unpriced"] == 1
-    with TestClient(create_app(cfg, run_ingest=False, clock=lambda: NOW)) as client:
-        page = client.get("/pnl")
-        assert page.status_code == 200
-        assert "2 GE-bought bonds held at recorded purchase cost" in page.text
-        assert "conversion fee for resale is unknown" in page.text
-
-
 def test_only_freely_reversible_families_are_marked_per_dose(cfg):
     grimy_ranarr, ranarr = 207, 257  # cleaning is one-way: each herb form keeps its own mark
     with closing(db.account_connection(cfg)) as conn:
@@ -278,30 +232,6 @@ def test_app_picks_own_picks_and_plan_against_outcome(cfg):
     assert day["held_gp"] == -300 and plan["unforecast"] == 0
 
 
-def test_legacy_link_survives_refold_and_profit_identifies_its_projection(cfg):
-    with closing(db.account_connection(cfg)) as conn, conn:
-        conn.execute("UPDATE recommendation_exposures SET forecast_json=NULL")
-        conn.execute("UPDATE event_offer_links SET forecast_json=NULL")
-        conn.commit()
-        query = (
-            "SELECT rec_id, shown_ts, expected_sold_qty, shown_json FROM event_offer_links "
-            "WHERE status='app'"
-        )
-        before = tuple(conn.execute(query).fetchone())
-        ge_events.rebuild(conn)
-        ge_events.link_buys(conn, NOW, relink=True)
-        assert tuple(conn.execute(query).fetchone()) == before
-    r = report(cfg)
-    assert r["plan"]["legacy_by_day"] == {"2026-11-17": 1}
-    assert (r["plan"]["days"][0]["shown_gp"], r["period"]["realised_gp"]) == (1560, 6170)
-    with TestClient(create_app(cfg, run_ingest=False, clock=lambda: NOW)) as client:
-        html = client.get("/pnl").text
-        assert (
-            "1 legacy" in html
-            and "exact forecast served before each of those buys is unknown" in html
-        )
-
-
 def test_items_and_round_trips(cfg):
     r = report(cfg)
     whip, *rest = r["items"]
@@ -321,73 +251,3 @@ def test_items_and_round_trips(cfg):
     assert (newest["qty"], newest["buy_price"], newest["sell_price"]) == (50, 980, 1_090)
     assert newest["profit_gp"] == 4_410 and newest["last_sold_ts"] == TODAY + 10
     assert (oldest["qty"], oldest["buy_price"], oldest["profit_gp"]) == (20, 990, 1_760)
-
-
-def test_an_empty_event_ledger_renders(tmp_path):
-    cfg = Config(db_path=tmp_path / "empty.db")
-    db.initialize_storage(cfg)
-    with closing(db.account_connection(cfg)) as conn:
-        assert bridge_views.profit_report(conn, now=NOW, tz=TZ, ge=None) == {
-            "empty": True,
-            "events": False,
-        }
-    with TestClient(create_app(cfg, run_ingest=False, clock=lambda: NOW)) as client:
-        page = client.get("/pnl")
-        assert page.status_code == 200
-        assert "Profit appears after GE Bridge sends your first trades" in page.text
-        assert 'href="/connect">Check your connection</a>' in page.text
-
-
-def test_the_profit_page_shows_event_log_figures_and_no_manual_ledger_figures(cfg):
-    with TestClient(create_app(cfg, run_ingest=False, clock=lambda: NOW)) as client:
-        page = client.get("/pnl").text
-        assert "Since 16 Nov 11:00" in page and "+6.2K" in page and '"realised":' in page
-        for old in ("Recorded trading performance", "Total trading money", "100,000,000"):
-            assert old not in page
-        assert client.get("/pnl?page=0").status_code == 422
-        assert client.get("/pnl?page=9").status_code == 200  # past the end: the last page
-
-
-def test_profit_is_ready_at_startup_with_an_old_ledger_and_no_collector(cfg):
-    with closing(db.account_connection(cfg)) as conn, conn:
-        conn.execute("UPDATE event_ledger_state SET version = ?", (ge_events.VERSION - 1,))
-        conn.execute("DELETE FROM event_trips")
-    with TestClient(create_app(cfg, run_ingest=False, clock=lambda: NOW)) as client:
-        page = client.get("/pnl")
-        assert page.status_code == 200
-        assert 'title="6,170 gp"' in page.text
-
-
-def test_profit_explains_a_sold_decant_with_partly_known_cost(cfg):
-    # The fixture holds one known-cost single dose. Three more came from outside the log.
-    at = LAST + 60
-    events = [
-        {
-            "t": at * 1000,
-            "type": "decant",
-            "doses": 4,
-            "from": [{"id": STAM1 + 1, "quantity": 4}],
-            "to": [{"id": STAM4 + 1, "quantity": 1}],
-        },
-        *trade(at + 10, 0, "sell", STAM4, 1_200, 1, 1_200),
-    ]
-    with closing(db.account_connection(cfg)) as conn:
-        offset = ge_events.cursor(conn)["offset"]
-        ge_events.save(
-            conn,
-            {
-                "from": offset,
-                "to": offset + 500,
-                "anchor": "bc" * 32,
-                "eof": True,
-                "read_at": NOW * 1000,
-                "skipped": 0,
-                "events": events,
-            },
-            NOW,
-        )
-    period = report(cfg)["period"]
-    assert (period["unpriced_units"], period["realised_gp"]) == (1, 6_170)
-    with TestClient(create_app(cfg, run_ingest=False, clock=lambda: NOW)) as client:
-        page = client.get("/pnl").text
-        assert "decanted potions with only some dose costs known" in page

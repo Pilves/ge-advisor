@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 from ge_advisor.engine._bridge import call
-
 from ge_advisor.engine.tax import unit_profit as unit_profit
 
 HOUR = 3600

@@ -4,7 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 test('a collapsed Overnight warms at idle, retries quietly and keeps its ready result hot', async () => {
-  const file = await readFile(new URL('../src/ge_advisor/web/templates/flip.html', import.meta.url), 'utf8');
+  const file = await readFile(new URL('../crates/ge-web/templates/flip.html', import.meta.url), 'utf8');
   const source = file.split('{% block scripts %}')[1].match(/<script>([\s\S]*?)<\/script>/)[1]
     .replace('{% include "_refresh_errors.js" %}', '');
   const document = {readyState: 'loading', hidden: false};

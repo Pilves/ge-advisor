@@ -623,14 +623,9 @@ if ($kind -eq 'events') {
 
 
 def test_native_public_collector_pins_https_account_and_rejects_redirects(tmp_path, monkeypatch):
-    from ge_advisor.accounts import Registry
-
     folder = "9223372036854775807"
     digest = fu_bridge.hashlib.sha256(("ge-advisor/account/v1\0" + folder).encode()).hexdigest()
-    registry = Registry(tmp_path / "reg.db", provision=lambda store: None)
-    registry.initialize()
-    device, _ = registry.connect(digest)
-    token = registry.issue(device, "collector")
+    token = "Ab0_-" * 8 + "xyz"
     config = tmp_path / "config.json"
     profile = {"origin": "https://game.test", "token": token, "folder": folder}
     config.write_text(json.dumps(profile))
@@ -640,8 +635,8 @@ def test_native_public_collector_pins_https_account_and_rejects_redirects(tmp_pa
 
     def opened(req, timeout):
         assert req.get_header("User-agent") == "GE-Advisor-Collector/1.0"
-        assert registry.collector(req.get_header("Authorization")[7:]) == registry.device(device)
-        assert registry.matches(registry.device(device), req.get_header("X-ge-folder"))
+        assert req.get_header("Authorization") == "Bearer " + token
+        assert req.get_header("X-ge-folder") == digest
         assert folder not in req.full_url and folder.encode() not in (req.data or b"")
         seen.append(req.full_url)
         return Response(json.dumps({"offset": 0, "anchor": ""}).encode())

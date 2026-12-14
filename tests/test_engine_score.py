@@ -609,32 +609,6 @@ def test_the_flow_blend_moves_expected_fills_toward_the_usual_pace():
     assert half["E_buy"] == pytest.approx(plain["E_buy"] * buy)
 
 
-def test_fill_groups_use_the_observed_hour_when_the_forecast_blends_in_a_quiet_baseline():
-    from ge_advisor import fill_record
-    from ge_advisor.web.cockpit import fill_view
-
-    item = make_item(base=[replace(b, low_vol=80, high_vol=60) for b in baseline()])
-    record = fill_record.summary(
-        [
-            fill_record.Offer(side, NOW - 600, NOW - 540, NOW, pace, False)
-            for side in ("buy", "sell")
-            for pace in (0.01, 0.1, 1.0)
-            for _ in range(fill_record.MIN_OFFERS)
-        ]
-    )
-    plain = evaluate(item, P, CTX)
-    blended = evaluate(item, replace(P, trailing_flow_weight=0.5), CTX)
-    assert plain.passed and blended.passed and plain.qty == blended.qty == 150
-    assert blended.numbers["E_buy"] < plain.numbers["E_buy"] / 10
-    assert blended.numbers["E_sell"] < plain.numbers["E_sell"] / 10
-    # The same bid reached 6,000 of the last hour's 12,000 instant-sells in both cases.
-    # Its empirical dip label and each leg's historical pace group have to agree.
-    prior = fill_view(plain.numbers, plain.qty, record)
-    actual = fill_view(blended.numbers, blended.qty, record)
-    assert prior["dip"] is None and prior["buy"]["group"] == prior["sell"]["group"] == "fastest"
-    assert actual == prior
-
-
 def test_off_round_ask_matches_the_record_at_the_shown_price_and_forecasts_at_the_rule_price():
     item = flat_item(40.0, 51.0)
     recent = [replace(b, avg_high=49.0) for b in item.recent[:4]] + list(item.recent[4:])

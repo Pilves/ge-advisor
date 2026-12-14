@@ -2,9 +2,8 @@
 
 from dataclasses import dataclass
 
-from ge_advisor.engine._bridge import call
-
 from ge_advisor.engine import checkins, visit_rank
+from ge_advisor.engine._bridge import call
 
 MODES = ("single", "spare", "priority", "guarded")
 

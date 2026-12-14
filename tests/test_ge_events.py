@@ -5,11 +5,8 @@ import json
 from contextlib import closing
 
 import pytest
-from fastapi.testclient import TestClient
 
 from ge_advisor import allowance_events, bank_snapshot, bridge_views, db, ge_bridge, ge_events
-from ge_advisor.config import Config
-from ge_advisor.web.app import create_app
 
 NOW = 1_794_906_600  # 2026-11-17T09:10Z
 T0 = (NOW - 600) * 1000
@@ -472,118 +469,6 @@ def market(conn, at, high):
         db.record_fetch(conn, "5m", ts, ts + 20, 200, 1_500)
 
 
-def view(conn, tmp_path, at):
-    from ge_advisor.config import Config
-    from ge_advisor.engine.model import Params
-    from ge_advisor.web import trade_log
-
-    snap = trade_log.Snapshot(conn, at, Config(db_path=tmp_path / "v.db"), Params(), frozenset())
-    ge = ge_bridge.load(conn, at)
-    return trade_log, snap, ge
-
-
-def test_carried_units_of_a_linked_app_pick_list_at_the_ask_it_was_planned_at(conn, tmp_path):
-    recommend(conn, 1, T0 // 1000 - 120)  # planned to sell at 1,100
-    ge_bridge.save(conn, snapshot(NOW - 610), NOW - 610)
-    ge_bridge.save(conn, snapshot(NOW - 550, inventory=[(ITEM, 40)]), NOW - 550)
-    ge_events.save(conn, batch(partial_buy_cancelled(), read_at=(NOW - 545) * 1000), NOW - 540)
-    market(conn, NOW - 540, 1_051)  # the 15-min price is 1,050
-    trade_log, snap, ge = view(conn, tmp_path, NOW - 540)
-    (row,) = trade_log.holdings_view(snap, ge)["rows"]
-    assert row["buy_offer_ids"] == [1]
-    # Each 1 gp under its multiple of 50, for the same net (tax.off_round_ask).
-    assert (row["suggested_ask"], row["basis"], row["market_ask"]) == (1_099, "planned", 1_049)
-    # Not an app pick: the 15-min price.
-    conn.execute("UPDATE event_offer_links SET status = 'none', rec_id = NULL, mode = NULL, "
-                 "shown_ts = NULL, rec_bid = NULL, rec_ask = NULL, rec_qty = NULL, "
-                 "expected_sold_qty = NULL, liquidity_tier = NULL")  # fmt: skip
-    (row,) = trade_log.holdings_view(snap, ge)["rows"]
-    assert (row["suggested_ask"], row["basis"]) == (1_049, "market")
-
-
-def test_a_bought_slot_of_a_linked_app_pick_sells_at_the_ask_it_was_planned_at(conn, tmp_path):
-    recommend(conn, 1, T0 // 1000 - 120)
-    bought = [
-        offer_event("placed", 0, 3, "buy", ITEM, 976, 40, 0, 0),
-        offer_event("fill", 5, 3, "buy", ITEM, 976, 40, 40, 39_040, qty=40, gp=39_040),
-        offer_event("completed", 5, 3, "buy", ITEM, 976, 40, 40, 39_040),
-    ]
-    payload = snapshot(NOW - 550)
-    payload["slots"][3] |= dict(state="BOUGHT", item_id=ITEM, price=976, qty=40, filled=40,
-                                spent=39_040)  # fmt: skip
-    ge_bridge.save(conn, snapshot(NOW - 610), NOW - 610)
-    ge_bridge.save(conn, payload, NOW - 550)
-    ge_events.save(conn, batch(bought, read_at=(NOW - 545) * 1000), NOW - 540)
-    market(conn, NOW - 540, 1_051)
-    trade_log, snap, ge = view(conn, tmp_path, NOW - 540)
-    (slot,) = trade_log.slot_board(snap, ge)
-    assert (slot["verdict"], slot["action"]) == ("buy_complete", "list")
-    assert (slot["action_price"], slot["basis"]) == (1_099, "planned")  # 1 under the 1,100
-    # A link belongs to its own item: a decanted lot keeps another dose's buy offer.
-    assert trade_log._quoted_ask(conn, OTHER, [1]) is None
-    assert trade_log._quoted_ask(conn, ITEM, [1]) == 1_100
-
-
-def test_a_live_buy_of_a_linked_app_pick_is_judged_at_the_ask_it_was_planned_at(conn, tmp_path):
-    recommend(conn, 1, T0 // 1000 - 120)  # planned to sell at 1,100
-    buying = [offer_event("placed", 0, 3, "buy", ITEM, 976, 40, 0, 0)]
-    payload = snapshot(NOW - 550)
-    payload["slots"][3] |= dict(state="BUYING", item_id=ITEM, price=976, qty=40)
-    ge_bridge.save(conn, payload, NOW - 550)
-    ge_events.save(conn, batch(buying, read_at=(NOW - 545) * 1000), NOW - 540)
-    # Sellers at 1,000, past the 976 bid; the 15-min price 1,020 nets 1,000, so a raise to 1,001
-    # would lose 1 gp a unit. At the planned 1,100 it keeps 77.
-    market(conn, NOW - 540, 1_021)
-    trade_log, snap, ge = view(conn, tmp_path, NOW - 540)
-    (slot,) = trade_log.slot_board(snap, ge)
-    assert (slot["verdict"], slot["action_price"], slot["exit_price"]) == ("behind", 1_001, 1_100)
-    conn.execute("UPDATE event_offer_links SET status = 'none', rec_id = NULL, mode = NULL, "
-                 "shown_ts = NULL, rec_bid = NULL, rec_ask = NULL, rec_qty = NULL, "
-                 "expected_sold_qty = NULL, liquidity_tier = NULL")  # fmt: skip
-    (slot,) = trade_log.slot_board(snap, ge)
-    assert (slot["verdict"], slot["action"], slot["exit_price"]) == ("no_margin", "cancel", 1_020)
-
-
-def test_a_live_overnight_pick_is_kept_until_its_buy_window_ends_then_cancelled(conn, tmp_path):
-    from ge_advisor import settings
-    from ge_advisor.engine import overnight
-
-    shown = T0 // 1000 - 120
-    recommend(conn, 1, shown)
-    with conn:
-        conn.execute("UPDATE screener_recommendations SET mode = 'overnight'")
-    buying = [offer_event("placed", 0, 3, "buy", ITEM, 976, 40, 0, 0)]
-    payload = snapshot(NOW - 550)
-    payload["slots"][3] |= dict(state="BUYING", item_id=ITEM, price=976, qty=40)
-    ge_bridge.save(conn, payload, NOW - 550)
-    ge_events.save(conn, batch(buying, read_at=(NOW - 545) * 1000), NOW - 540)
-    market(conn, NOW - 540, 1_100)  # sellers at 1,000: the day rule would raise to 1,001
-    trade_log, snap, ge = view(conn, tmp_path, NOW - 540)
-    # Without a recorded window, the overnight schedule from when the pick was shown.
-    p = settings.load_params("overnight")
-    end = overnight.execution_schedule(
-        shown, p.horizon_h, p.play_start_h, p.play_end_h, snap.cfg.display_tz
-    ).buy_end_at
-    assert end > NOW - 540
-    (slot,) = trade_log.slot_board(snap, ge)
-    assert (slot["verdict"], slot["action"]) == ("hold", None)
-    assert slot["note"].startswith("overnight pick, buy window")
-    # A recorded window that has ended: cancel, freeing the 39,040 reserved.
-    with conn:
-        conn.execute("UPDATE recommendation_exposures SET window_end_ts = ?", (NOW - 600,))
-    (slot,) = trade_log.slot_board(snap, ge)
-    assert (slot["verdict"], slot["action"], slot["collect_gp"]) == (
-        "window_over",
-        "cancel",
-        39_040,
-    )
-    # A day pick keeps the day rule.
-    with conn:
-        conn.execute("UPDATE event_offer_links SET mode = 'flip_now'")
-    (slot,) = trade_log.slot_board(snap, ge)
-    assert (slot["verdict"], slot["action_price"]) == ("behind", 1_001)
-
-
 def test_a_rebuild_relinks_buys_whose_window_the_stored_exposures_still_cover(conn):
     placed = T0 // 1000
     recommend(conn, 1, placed - 120, bid=972)  # 4 gp under the 976 placed: an app pick now
@@ -728,32 +613,6 @@ def test_failed_relink_keeps_the_old_links_and_retries_with_the_rebuild(conn, mo
 # --- web endpoints ------------------------------------------------------------------------------
 
 
-def test_forget_drops_the_tracked_buys_the_page_shows_gone(tmp_path):
-    cfg = Config(db_path=tmp_path / "web.db")
-    clock = [NOW]
-    with TestClient(create_app(cfg, run_ingest=False, clock=lambda: clock[0])) as client:
-        hx = {"HX-Request": "true"}
-        events = batch(partial_buy_cancelled())
-        client.post("/integration/ge-bridge-events", json=events, headers=hx)
-        # No inventory seen yet: units bought since could look gone.
-        assert client.post("/holdings/forget-gone", headers=hx).status_code == 409
-        client.post("/integration/ge-bridge", json=snapshot(NOW - 10), headers=hx)
-        page = client.get("/flip").text
-        assert "1 tracked buy no longer in inventory" in page and "Forget all 1" in page
-        assert client.post("/holdings/forget-gone").status_code == 403
-        response = client.post("/holdings/forget-gone", headers=hx)
-        assert response.status_code == 204 and response.headers["HX-Trigger"] == "holdings-changed"
-        assert "no longer in inventory" not in client.get("/flip").text
-        # A second click (or a stale page) finds nothing left to forget.
-        assert client.post("/holdings/forget-gone", headers=hx).status_code == 204
-        with closing(db.account_connection(cfg)) as conn:
-            assert bridge_views.open_lots(conn) == {}
-            assert len(ge_events._forgotten(conn)) == 1
-        # Once the inventory is no longer fresh, nothing is forgotten.
-        clock[0] = NOW + 3_600
-        assert client.post("/holdings/forget-gone", headers=hx).status_code == 409
-
-
 def boots_bought(s=30, slot=5):
     """10 Dragon boots bought at 500 each, collected."""
     return [
@@ -762,35 +621,6 @@ def boots_bought(s=30, slot=5):
         offer_event("completed", s + 1, slot, "buy", OTHER, 500, 10, 10, 5_000),
         offer_event("cleared", s + 2, slot, "buy", OTHER, 500, 10, 10, 5_000),
     ]
-
-
-def test_each_gone_buy_is_listed_forgotten_alone_and_restored(tmp_path):
-    cfg = Config(db_path=tmp_path / "web.db")
-    with TestClient(create_app(cfg, run_ingest=False, clock=lambda: NOW)) as client:
-        hx = {"HX-Request": "true"}
-        events = batch(partial_buy_cancelled() + boots_bought())
-        client.post("/integration/ge-bridge-events", json=events, headers=hx)
-        client.post("/integration/ge-bridge", json=snapshot(NOW - 10), headers=hx)
-        page = client.get("/flip").text
-        assert "2 tracked buys no longer in inventory" in page and "Forget all 2" in page
-        assert f"Item {ITEM} × 40" in page and f"Item {OTHER} × 10" in page
-        forget = {"item": str(OTHER)}
-        assert client.post("/holdings/forget-gone", data=forget, headers=hx).status_code == 204
-        page = client.get("/flip").text
-        assert "1 tracked buy no longer in inventory" in page and "1 forgotten" in page
-        with closing(db.account_connection(cfg)) as conn:
-            (entry,) = ge_events.forgotten(conn)
-            assert (entry["item_id"], entry["dropped"], entry["cost_gp"]) == (OTHER, 10, 5_000)
-            assert set(bridge_views.open_lots(conn)) == {ITEM}
-        restore = {"item": str(OTHER), "t": str(entry["t_ms"])}
-        for _ in range(2):  # harmless twice
-            response = client.post("/holdings/forgotten/restore", data=restore, headers=hx)
-            assert response.status_code == 204
-        page = client.get("/flip").text
-        assert "2 tracked buys no longer in inventory" in page and 'id="forgotten-list"' not in page
-        bad = {"item": "x", "t": "1"}
-        assert client.post("/holdings/forgotten/restore", data=bad, headers=hx).status_code == 422
-        assert client.post("/holdings/forgotten/restore", data=restore).status_code == 403
 
 
 def test_banked_items_sent_with_the_snapshot_are_not_gone(conn):
@@ -806,25 +636,3 @@ def test_banked_items_sent_with_the_snapshot_are_not_gone(conn):
     ge_bridge.save(conn, odd, NOW - 5)
     assert ge_bridge.load(conn, NOW)["saved_at"] == NOW - 5
     assert bank_snapshot.load(conn)["saved_at"] == NOW - 10
-
-
-def test_collector_endpoints(tmp_path):
-    cfg = Config(db_path=tmp_path / "web.db")
-    with TestClient(create_app(cfg, run_ingest=False, clock=lambda: NOW)) as client:
-        hx = {"HX-Request": "true"}
-        url = "/integration/ge-bridge-events"
-        assert client.get(url + "/cursor").status_code == 403
-        assert client.get(url + "/cursor", headers=hx).json() == {
-            "offset": 0,
-            "anchor": "",
-            "stream": False,
-        }
-        assert client.post(url, json=batch(partial_buy_cancelled())).status_code == 403
-        response = client.post(url, json=batch(partial_buy_cancelled()), headers=hx)
-        assert response.json() == {"ok": True, "inserted": 4, "dropped": 0, "offset": 400}
-        history = batch([{"t": T0, "type": "history", "rows": []}], frm=400)
-        response = client.post(url, json=history, headers=hx)
-        assert response.json() == {"ok": True, "inserted": 0, "dropped": 1, "offset": 500}
-        assert client.post(url, json={"events": []}, headers=hx).status_code == 422
-        cursor = client.get(url + "/cursor", headers=hx).json()
-        assert cursor == {"offset": 500, "anchor": ANCHOR, "stream": False}

@@ -1,4 +1,5 @@
-//! One new process per sample. See scripts/rust_cockpit_bench.py.
+//! One new process per sample. See scripts/rust_cockpit_bench.py at the
+//! archive/python-app tag.
 use ge_store::config::Config;
 use ge_web::benchmark::cockpit_timing;
 use serde::Deserialize;

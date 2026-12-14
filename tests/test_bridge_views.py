@@ -227,52 +227,6 @@ def test_dismissal_holds_until_the_quantity_changes(conn):
     assert [row["qty"] for row in held(conn, 60)["rows"]] == [5]
 
 
-def test_plans_keep_slots_for_selling_only_with_the_inventory_known(tmp_path, conn):
-    from ge_advisor.config import Config
-    from ge_advisor.engine.model import Params
-    from ge_advisor.web import trade_log
-
-    cfg = Config(db_path=tmp_path / "views.db")
-
-    def plan(at, **kw):
-        return trade_log.plan_context(conn, T0 + at, cfg, frozenset(), Params(), **kw)[1]
-
-    feed(conn, (0, {}), (60, {0: ("BOUGHT", ITEM, 1_000, 3, 3, 3_000)}))
-    assert (plan(60)["slots"], plan(60)["reserved_slots"]) == (7, 0)  # no inventory sent
-    feed(conn, (120, {}, [(ITEM, 3), (OTHER, 1)]))
-    budget = plan(120)
-    assert (budget["source"], budget["slots"], budget["reserved_slots"]) == ("live", 6, 2)
-    # Never below zero: seven occupied slots leave one free, and only one can be kept.
-    busy = {i: ("BUYING", OTHER, 1_000, 1, 0, 0) for i in range(7)}
-    feed(conn, (180, busy, [(ITEM, 3), (QUIET, 1)]))
-    assert (plan(180)["slots"], plan(180)["reserved_slots"]) == (0, 1)
-    # An explicit what-if slot count is taken as given.
-    assert (plan(120, slots=5)["slots"], plan(120, slots=5)["reserved_slots"]) == (5, 0)
-
-
-def test_reserved_sell_slots_count_items_to_list(tmp_path, conn):
-    from ge_advisor import ge_bridge
-    from ge_advisor.config import Config
-    from ge_advisor.engine.model import Params
-    from ge_advisor.web import trade_log
-
-    def reserved(at):
-        snap = trade_log.Snapshot(
-            conn, T0 + at, Config(db_path=tmp_path / "v.db"), Params(), frozenset()
-        )
-        return trade_log.reserved_sell_slots(snap, ge_bridge.load(conn, T0 + at), 1_000_000)
-
-    feed(
-        conn,
-        (0, {}),
-        (60, {0: ("BOUGHT", ITEM, 1_000, 3, 3, 3_000), 1: ("BOUGHT", OTHER, 1_000, 1, 1, 1_000)}),
-    )
-    # Both items wait in finished buy slots, which free when collected.
-    assert reserved(60) == 0
-    feed(conn, (120, {}, [(ITEM, 3), (OTHER, 1)]))
-    assert reserved(120) == 2
-
-
 # --- flip profit -------------------------------------------------------------------------------
 
 

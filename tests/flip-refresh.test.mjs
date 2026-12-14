@@ -15,7 +15,7 @@ async function until(done, ms = 10000) {
   while (!done() && performance.now() < deadline) await new Promise(setImmediate);
 }
 
-const nextSteps = await readFile(new URL('../src/ge_advisor/web/static/next-steps.js', import.meta.url), 'utf8');
+const nextSteps = await readFile(new URL('../crates/ge-web/static/next-steps.js', import.meta.url), 'utf8');
 
 function listOf(...cards) {
   const list = {
@@ -253,8 +253,8 @@ test('an amended same-item card keeps the other copied value and the existing bu
 });
 
 test('a focused copy button can refresh, a selected price waits, and polling coalesces slow renders', async () => {
-  const file = await readFile(new URL('../src/ge_advisor/web/templates/flip.html', import.meta.url), 'utf8');
-  const errors = await readFile(new URL('../src/ge_advisor/web/templates/_refresh_errors.js', import.meta.url), 'utf8');
+  const file = await readFile(new URL('../crates/ge-web/templates/flip.html', import.meta.url), 'utf8');
+  const errors = await readFile(new URL('../crates/ge-web/templates/_refresh_errors.js', import.meta.url), 'utf8');
   const script = file.split('{% block scripts %}')[1].match(/<script>([\s\S]*?)<\/script>/)[1]
     .replace('{% include "_refresh_errors.js" %}', errors);
   const doc = events(), window = events(), timers = [], button = {matches: () => false};
@@ -329,8 +329,8 @@ test('a focused copy button can refresh, a selected price waits, and polling coa
 });
 
 test('"no change yet" keeps a section as shown and waits; a placeholder never replaces its rows', async () => {
-  const file = await readFile(new URL('../src/ge_advisor/web/templates/flip.html', import.meta.url), 'utf8');
-  const errors = await readFile(new URL('../src/ge_advisor/web/templates/_refresh_errors.js', import.meta.url), 'utf8');
+  const file = await readFile(new URL('../crates/ge-web/templates/flip.html', import.meta.url), 'utf8');
+  const errors = await readFile(new URL('../crates/ge-web/templates/_refresh_errors.js', import.meta.url), 'utf8');
   const script = file.split('{% block scripts %}')[1].match(/<script>([\s\S]*?)<\/script>/)[1]
     .replace('{% include "_refresh_errors.js" %}', errors);
   const doc = events(), window = events(), row = {};
@@ -381,7 +381,7 @@ test('"no change yet" keeps a section as shown and waits; a placeholder never re
 });
 
 test('clipboard confirmation names the value actually written if a quote changes during the copy', async () => {
-  const base = await readFile(new URL('../src/ge_advisor/web/templates/base.html', import.meta.url), 'utf8');
+  const base = await readFile(new URL('../crates/ge-web/templates/base.html', import.meta.url), 'utf8');
   const script = base.match(/<script>([\s\S]*?)<\/script>/)[1];
   const handlers = [], live = {}, writes = [];
   let finish;

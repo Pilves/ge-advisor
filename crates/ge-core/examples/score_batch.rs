@@ -1,5 +1,5 @@
-//! Offline replay for scripts/rust_score_parity.py. Input is one JSON batch per
-//! line. Read and write costs are deliberately outside the two engine timings.
+//! Offline replay for scripts/rust_score_parity.py (archive/python-app tag).
+//! Input is one JSON batch per line. Read and write costs are deliberately outside the two engine timings.
 
 use ge_core::model::{Context, ItemData, Params};
 use ge_core::{max_order, overnight_rule, score};

@@ -12,7 +12,7 @@ globalThis.addEventListener = () => {};
 globalThis.setInterval = () => 0;
 globalThis.setTimeout = () => 0;
 globalThis.fetch = async () => ({ ok: false, status: 503 });
-const source = await readFile(new URL('../src/ge_advisor/web/static/connect.js', import.meta.url));
+const source = await readFile(new URL('../crates/ge-web/static/connect.js', import.meta.url));
 const { snapshotPayload } = await import('data:text/javascript;base64,' + source.toString('base64'));
 
 function state(bank, bankLoaded = true) {

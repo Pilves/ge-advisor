@@ -36,7 +36,7 @@ INERT_DIRS = ("research/", "ml/", "tests/", "recon/", "public/")
 def inert(path):
     return (
         path.startswith(INERT_DIRS)
-        or (path.endswith(".md") and not path.startswith("src/"))
+        or (path.endswith(".md") and not path.startswith(("src/", "crates/")))
         or (path.startswith("deploy/") and path.endswith((".service", ".timer")))
     )
 

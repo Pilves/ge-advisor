@@ -56,8 +56,7 @@ Model fitting and evaluation run offline on checkpointed copies. The standalone 
 service retrieves official historical Wiki bars into the ML data folder. Its setup and rate limits
 appear under [Bounded official hourly pilot](#bounded-official-hourly-pilot). The research
 hypotheses, controls, outcomes and decisions live in the study ledger. The Docker
-image does not contain this folder or its dependencies (`uv sync --frozen --no-dev` installs no
-`ml` group package). The app only stores two **shadow scores** next to each row it shows (see
+image holds only the Rust binary, not this folder or any Python. The app only stores two **shadow scores** next to each row it shows (see
 [Shadow scores in the app](#shadow-scores-in-the-app)), so real outcomes can judge them.
 
 The December two-part ranker forecasts marked GP per occupied hour from the original ticket and its price history. The offline study includes fitted weights, a scorer for new tickets, matched comparisons with item frequency and a direct regressor, and a continuous funded replay against native ordering. Results and reproduction commands
@@ -107,16 +106,18 @@ The locked comparison covers November 20–26, 2026 UTC. Grade it after the last
 
 ## Commands
 
-Run them from the repository root.
+Run them from the repository root. The engine exists only in Rust, so `ge_advisor` comes from the
+`ge-py` wheel: `scripts/setup-rust-ml` builds `target/rust-ml` with the `ml` group and the wheel.
+Use `target/rust-ml/bin/python` wherever a command below or in an older report says `.venv/bin/python`
+or `uv run`.
 
 ```sh
-uv sync --group ml                                        # numpy, pandas, pyarrow, scikit-learn
-uv run --group ml python -m ml.build <db copy>            # tables -> ~/.local/share/ge-advisor/ml/data/<db name>/
-uv run --group ml python -m ml.results                    # results page: stdout + ~/.local/share/ge-advisor/ml/results/
-uv run --group ml python -m ml.example_own_model          # the worked example (see "Try your own model")
-uv run --group ml python -m ml.retest <db copy>           # is R22's pre-registered re-test possible yet?
-uv run --group ml pytest                                  # the whole suite, ML tests included
-uv run pytest                                             # without the group the ML tests are skipped
+scripts/setup-rust-ml                                     # numpy, pandas, pyarrow, scikit-learn + wheel
+target/rust-ml/bin/python -m ml.build <db copy>           # tables -> ~/.local/share/ge-advisor/ml/data/<db name>/
+target/rust-ml/bin/python -m ml.results                   # results page: stdout + ~/.local/share/ge-advisor/ml/results/
+target/rust-ml/bin/python -m ml.example_own_model         # the worked example (see "Try your own model")
+target/rust-ml/bin/python -m ml.retest <db copy>          # is R22's pre-registered re-test possible yet?
+target/rust-ml/bin/python -m pytest                       # the whole suite, ML tests included
 ```
 
 - **The database copy.** The build opens it read-only. Use a consistent copy, such as the
@@ -140,7 +141,7 @@ market file as the positional database and the matching private file with `--acc
 The reader opens both files read-only. It checks file roles, refuses missing files, and reports
 a pending WAL or rollback journal because SQLite's immutable reader would skip that data.
 Use a matched pair from the same backup operation. Verify its manifest with
-`python -m ge_advisor.storage_backup verify BACKUP_DIR` before selecting the files. File roles
+`ge-advisor backup verify BACKUP_DIR` before selecting the files. File roles
 alone cannot establish that two independently copied databases share a capture time.
 
 ```sh
@@ -214,7 +215,7 @@ snapshots had identical reconstructed scores. [Frozen coefficient table](tables/
 | `example_own_model.py` | the worked example, about 70 lines |
 | `tables/` | the committed tables: `ranker_points_a8.json` (A8) and `fill5_lr8.json` (fill LR8) |
 
-The features are **not** computed here. They come from `src/ge_advisor/engine/shadow.py`, the
+The features are **not** computed here. They come from `ge_advisor.engine.shadow`, the
 same pure functions the app runs for its shadow scores. A model studied here therefore sees
 exactly the numbers it would see in the app. The study also uses the app's own code for:
 
@@ -407,9 +408,9 @@ score, the quoting or the filters means a refit (R22 §11).
 
 ## Shadow scores in the app
 
-- **What is scored.** When the cockpit records a shown row, `shadow_scores.score_rows` scores it
-  with the two tables. The tables are read from `src/ge_advisor/data/shadow/`, the copy that
-  ships in the image, through the pure `engine/shadow.py`.
+- **What is scored.** When the cockpit records a shown row, `ge-ledger`'s `shadow_scores` scores it
+  with the two tables. The tables are embedded from `src/ge_advisor/data/shadow/` and scored
+  through the pure `ge-core` shadow module.
 - **What is stored.** Migration 0029 adds, to `screener_recommendations`:
   - `shadow_a8` (integer gp), `shadow_fill5` (0..1);
   - `shadow_a8_version`, `shadow_fill5_version`.

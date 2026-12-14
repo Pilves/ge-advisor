@@ -5,7 +5,6 @@ from datetime import datetime as datetime
 from functools import lru_cache
 
 from ge_advisor.engine._bridge import call
-
 from ge_advisor.engine.model import Bucket
 
 MAD_SCALE = 1.4826

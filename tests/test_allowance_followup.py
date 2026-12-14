@@ -559,7 +559,7 @@ def test_day_size_combines_only_proven_purchases_per_dose_on_incomplete_history(
 
 
 def test_preserves_last_verified_unchanged_purse_clock_across_repeated_logout(conn):
-    import test_web_trade_log as web
+    import trade_fixture as web
 
     def board(at, logged_in):
         payload = web.bridge_snapshot(at, logged_in=logged_in)

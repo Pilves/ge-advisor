@@ -4,7 +4,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from ge_advisor.engine._bridge import call
-
 from ge_advisor.engine.model import Bucket, Params
 
 HOUR = 3600

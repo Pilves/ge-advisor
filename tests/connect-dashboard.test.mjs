@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-const code = name => readFile(new URL('../src/ge_advisor/web/static/' + name, import.meta.url), 'utf8');
+const code = name => readFile(new URL('../crates/ge-web/static/' + name, import.meta.url), 'utf8');
 const moduleURL = source => 'data:text/javascript;base64,' + Buffer.from(source).toString('base64');
 const accessURL = moduleURL(await code('account-access.js'));
 const reader = (await code('connect.js')).replaceAll("'./account-access.js'", JSON.stringify(accessURL));

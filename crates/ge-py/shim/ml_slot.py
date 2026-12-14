@@ -6,7 +6,6 @@ from dataclasses import dataclass, field
 from ge_advisor.engine._bridge import call as _native
 from ge_advisor.engine._bridge import candidate, numbers
 from ge_advisor.engine._bridge import plan as _plan
-
 from ge_advisor.engine.model import Candidate, Params
 
 SCHEMA = "native-warm-ten-v1"

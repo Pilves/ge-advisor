@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from ge_advisor.engine._bridge import call
-
 from ge_advisor.engine.model import Bucket
 
 HOUR = 3600

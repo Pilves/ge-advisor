@@ -5,7 +5,6 @@ from dataclasses import dataclass
 
 from ge_advisor.engine._bridge import call as _native
 from ge_advisor.engine._bridge import candidate
-
 from ge_advisor.engine.model import Candidate
 
 ARMS = ("plus1", "join", "deep")

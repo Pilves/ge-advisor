@@ -1,15 +1,11 @@
-import re
 from contextlib import closing
 
 import pytest
-from fastapi.testclient import TestClient
 from store_fixture import seed_connection
 
 from ge_advisor import db, ge_bridge, screener
 from ge_advisor.config import Config
 from ge_advisor.engine.model import Params
-from ge_advisor.web import trade_log
-from ge_advisor.web.app import create_app
 
 NOW = 1794906013
 
@@ -49,38 +45,6 @@ def observation():
         "inventory_cash": 1000,
         "slots": slots,
     }
-
-
-def test_snapshot_drives_cash_slots_and_blocks_duplicate_buy(tmp_path):
-    cfg = Config(db_path=tmp_path / "test.db")
-    with TestClient(create_app(cfg, run_ingest=False, clock=lambda: NOW)) as client:
-        with closing(seed_connection(cfg)) as conn:
-            db.upsert_items(conn, [(2, "Cannonball", True, 11000, None, None, None)], NOW)
-        data = observation()
-        url = "/integration/ge-bridge"
-        assert client.post(url, json=data).status_code == 403
-        assert client.post(url, json=data, headers={"HX-Request": "true"}).status_code == 200
-        invalid = {**data, "slots": data["slots"][:-1]}
-        assert client.post(url, json=invalid, headers={"HX-Request": "true"}).status_code == 422
-        with closing(db.account_connection(cfg)) as conn:
-            state = ge_bridge.load(conn, NOW)
-            assert state["cash_known"] and state["slots_known"]
-            context = trade_log.screen_context(conn, NOW, cfg)
-            assert context.liquid == 1000 and context.bankroll == 1000
-            assert screener.free_slots(conn, Params(), NOW) == 7
-            assert screener.load_limit_used(conn, NOW)[2] == 11000
-            assert not ge_bridge.load(conn, NOW + 181)["slots_known"]
-            stale_context = trade_log.screen_context(conn, NOW + 181, cfg)
-            assert stale_context.liquid == 0
-        page = client.get("/flip").text
-        # The plan sizes from the carried coins and the slots GE Bridge shows empty.
-        assert re.search(r'data-budget-source="live" data-budget="1000" data-slots="7"', page)
-        # Logged in and fresh: the game fact shows the age of the observed inventory and slots.
-        assert re.search(
-            r'<span class="dot" aria-hidden="true"></span><span class="k">Game</span>'
-            r'<span class="v" data-since="\d+">\d+ s</span>',
-            page,
-        )
 
 
 def test_active_buy_with_unknown_limit_blocks_another_recommendation(tmp_path):
@@ -154,21 +118,6 @@ def test_a_game_pc_clock_running_ahead_still_reads_as_fresh(bridge_conn):
     assert not ge_bridge.load(conn, NOW + 2 + ge_bridge.MAX_AGE + 1)["fresh"]
     with pytest.raises(ValueError, match="future"):
         ge_bridge.save(conn, observation() | {"saved_at": NOW + 61}, NOW)
-
-
-def test_bridge_post_accepts_an_occupied_slot_reported_without_a_price(tmp_path):
-    cfg = Config(db_path=tmp_path / "priceless.db")
-    with TestClient(create_app(cfg, run_ingest=False, clock=lambda: NOW)) as client:
-        data = observation()
-        data["slots"][1].update(state="SELLING", item_id=3, qty=10, filled=2)
-        response = client.post("/integration/ge-bridge", json=data, headers={"HX-Request": "true"})
-        assert response.status_code == 200
-        with closing(db.account_connection(cfg)) as conn:
-            # The snapshot still drives slots and holdings; only lifecycle history skips the slot.
-            assert screener.free_slots(conn, Params(), NOW) == 6
-            assert screener.held_item_ids(conn, NOW) == frozenset({3})
-            history = conn.execute("SELECT slot_index, item_id, limit_price FROM offer_lifecycles")
-            assert [tuple(row) for row in history] == [(0, 2, 100)]
 
 
 def test_priceless_offer_neither_ends_nor_brackets_a_lifecycle(bridge_conn):

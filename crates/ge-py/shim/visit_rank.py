@@ -2,9 +2,8 @@
 
 from dataclasses import dataclass
 
-from ge_advisor.engine._bridge import call
-
 from ge_advisor.engine import checkins
+from ge_advisor.engine._bridge import call
 
 SCHEMA = "visit-return-v1"
 

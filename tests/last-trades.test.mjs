@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
 
-const script = await readFile(new URL('../src/ge_advisor/web/static/last-trades.js', import.meta.url), 'utf8');
+const script = await readFile(new URL('../crates/ge-web/static/last-trades.js', import.meta.url), 'utf8');
 
 // Waits on the clock, not on event-loop turns: the deploy gate runs on a busy host.
 async function until(done, ms = 10000) {

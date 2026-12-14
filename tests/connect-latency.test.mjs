@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
-const source = await readFile(new URL('../src/ge_advisor/web/static/connect.js', import.meta.url));
+const source = await readFile(new URL('../crates/ge-web/static/connect.js', import.meta.url));
 globalThis.document = { getElementById: () => null };
 const { connect, disconnect, status, MAX_READ } = await import(
   'data:text/javascript;base64,' + source.toString('base64')

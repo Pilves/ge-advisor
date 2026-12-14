@@ -2,41 +2,19 @@
 carried into a buy's link, NULL whenever a table or the scoring fails, never read by the ranking,
 and summarised on /calibration. The migration is additive: older code runs on the new schema."""
 
-import json
 import shutil
-import subprocess
-import sys
 from contextlib import closing
 from importlib.resources import files
 
 import pytest
 import test_ge_events as ev
 import test_offer_ledger as ol
-import test_web_trade_log as t
-from fastapi.testclient import TestClient
-from store_fixture import seed_connection
-from test_web_buy_now import BONDS, buy_section, full_slots
 
-from ge_advisor import db, ge_events, offer_ledger, screener, shadow_scores
-from ge_advisor.engine import placement, shadow
+from ge_advisor import db, ge_events, offer_ledger, shadow_scores
+from ge_advisor.engine import shadow
 from ge_advisor.engine.tax import net_proceeds
-from ge_advisor.web.app import create_app
 
 SHADOW = "shadow_a8, shadow_a8_version, shadow_fill5, shadow_fill5_version"
-
-
-@pytest.fixture
-def env(tmp_path, monkeypatch):
-    monkeypatch.setattr(screener, "_cached", None)
-    monkeypatch.setattr(placement, "arm_for", lambda item_id, now: "plus1")
-    cfg = t.make_cfg(tmp_path / "shadow.db")
-    with (
-        closing(seed_connection(cfg)) as conn,
-        TestClient(create_app(cfg, run_ingest=False, clock=lambda: t.NOW)) as client,
-    ):
-        t.seed_market(conn)
-        full_slots(conn, [*BONDS, ("EMPTY", 0, 0, 0, 0, 0)], cash=30_000)
-        yield client, conn, monkeypatch
 
 
 def recorded(conn):
@@ -46,43 +24,6 @@ def recorded(conn):
             f"SELECT item_id, rec_buy_price, rec_qty, {SHADOW} FROM screener_recommendations"
         )
     ]
-
-
-def test_a_shown_row_is_recorded_with_both_scores_and_their_versions(env):
-    client, conn, _ = env
-    page = buy_section(client.get("/flip").text)
-    ((item, bid, qty, a8, a8_v, fill5, fill5_v),) = recorded(conn)
-    assert (item, bid, qty) == (t.WHIP, 1_001, 29)
-    assert type(a8) is int and 0 < fill5 < 1
-    assert (a8_v, fill5_v) == ("r22-fold1118", "r22-owner1117")
-    assert "shadow" not in page.lower()  # the Buy now page shows nothing of it
-
-
-@pytest.mark.parametrize("failure", ["missing", "malformed", "raises"])
-def test_without_usable_tables_the_same_row_is_recorded_with_null_scores(env, failure, tmp_path):
-    client, conn, monkeypatch = env
-    page = buy_section(client.get("/flip").text)
-    want = [r[:3] + (None,) * 4 for r in recorded(conn)]
-    with conn:
-        conn.execute("DELETE FROM recommendation_exposures")
-        conn.execute("DELETE FROM screener_recommendations")
-    folder = tmp_path / "tables"
-    folder.mkdir()
-    if failure == "malformed":
-        (folder / "ranker_points_a8.json").write_text('{"version": "x", "features": [}')
-        (folder / "fill5_lr8.json").write_text(json.dumps({"version": "x", "terms": []}))
-    if failure == "raises":
-
-        def boom(*args, **kwargs):
-            raise ZeroDivisionError
-
-        monkeypatch.setattr(shadow, "row_scores", boom)
-    else:
-        monkeypatch.setattr(
-            shadow_scores, "default_tables", lambda: shadow_scores.load_tables(folder)
-        )
-    assert buy_section(client.get("/flip").text) == page
-    assert recorded(conn) == want
 
 
 def test_one_unusable_table_leaves_the_other_score(tmp_path):
@@ -192,27 +133,6 @@ def test_code_from_before_the_migration_still_writes_and_links_on_the_new_schema
             assert tuple(c.execute(f"SELECT {SHADOW} FROM {table}").fetchone()) == (None,) * 4
 
 
-def test_the_ranking_code_never_imports_the_shadow_modules():
-    ranking = [
-        "ge_advisor.screener",
-        "ge_advisor.web.trade_log",
-        *(
-            f"ge_advisor.engine.{e.name[:-3]}"
-            for e in files("ge_advisor.engine").iterdir()
-            if e.name.endswith(".py") and e.name not in ("__init__.py", "shadow.py")
-        ),
-    ]
-    code = (
-        "import sys\n"
-        f"for m in {ranking!r}: __import__(m)\n"
-        "bad = [m for m in ('ge_advisor.engine.shadow', 'ge_advisor.shadow_scores') "
-        "if m in sys.modules]\n"
-        "print(len(sys.modules)); assert not bad, bad\n"
-    )
-    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
-    assert done.returncode == 0, done.stderr
-
-
 # --- the /calibration panel -----------------------------------------------------------------
 
 
@@ -275,26 +195,6 @@ def test_the_panel_splits_scored_buys_into_thirds_once_each_has_ten(tmp_path):
         assert slow["predicted"] < 0.3 < 0.7 < fast["predicted"]
         # one buy short of ten per third: counts only
         assert shadow_scores.panel(c, ev.T0 // 1000 + 900 * 29 - 1)["a8"]["thirds"] is None
-
-
-def test_calibration_shows_the_panel_empty_then_by_thirds(tmp_path):
-    cfg = t.make_cfg(tmp_path / "cal.db")
-    with closing(seed_connection(cfg)) as c:
-        db.migrate(c)
-        db.upsert_items(c, [(ev.ITEM, "Abyssal whip", True, 70, None, None, None)], ev.NOW)
-        with TestClient(create_app(cfg, run_ingest=False, clock=lambda: ev.NOW)) as client:
-            page = client.get("/calibration").text
-        panel = page.split('id="shadow"', 1)[1].split("</section>", 1)[0]
-        assert "Shadow models" in panel and "not used for picks" in panel
-        assert panel.count("No scored buys yet.") == 2
-        events, later = scored_buys(c, 30)
-        ge_events.save(c, ev.batch(events, read_at=later * 1000), later)
-        with TestClient(create_app(cfg, run_ingest=False, clock=lambda: later)) as client:
-            panel = client.get("/calibration").text.split('id="shadow"', 1)[1]
-        panel = panel.split("</section>", 1)[0]
-        assert "30 app buys scored, 30 with their 6 h outcome." in panel
-        assert panel.count("<tbody>") == 2 and ">Highest</th>" in panel
-        assert ">100%</td>" in panel and ">0%</td>" in panel  # fast and slow thirds observed
 
 
 def test_a_shadow_buy_waits_for_verified_six_hour_coverage(tmp_path):

@@ -241,29 +241,6 @@ def test_plan_takes_the_best_scores_in_equal_slots_without_topping_up():
     assert [c.qty for c in ranked if c.item_id == 5] == [200]
 
 
-def test_overnight_page_renders_a_real_rule_plan(tmp_path, monkeypatch):
-    import test_web_trade_log as web
-    from fastapi.testclient import TestClient
-
-    from ge_advisor import screener
-    from ge_advisor.web.app import create_app
-
-    cfg = web.make_cfg(tmp_path / "rule-page.db")
-    ranked, meta = score.rank_plan(
-        [overnight_rule.evaluate(item(), P, CTX)], P, CTX, free_slots=8, mode="overnight"
-    )
-    monkeypatch.setattr(screener, "run_screen", lambda *a, **kw: (ranked, web.meta() | meta))
-    with TestClient(create_app(cfg, run_ingest=False, clock=web.Clock(NOW))) as client:
-        page = client.get("/flip/section/overnight")
-    assert page.status_code == 200
-    # One 2.5M slot (20M over 8) at the 950 gp bid.
-    assert web.copied(web.row(page.text, "night", 2)) == {
-        "Buy": 950,
-        "Sell": ranked[0].ask,
-        "Qty": 2_500_000 // 950,
-    }
-
-
 def test_an_overnight_ask_on_a_multiple_of_50_is_quoted_1_gp_under():
     # Evening instant-buys at 1,101: one tick under is 1,100, quoted 1,099 for the same net.
     c = overnight_rule.evaluate(item(market(high=1101.0)), P, CTX)

@@ -49,16 +49,6 @@ def test_the_engine_never_reads_the_kept_shares():
     assert a.ep == a.unit_profit * a.numbers["expected_sold_units"]
 
 
-def test_cockpit_scales_the_lead_once_by_band_and_ranges_the_unscaled_figure():
-    from ge_advisor.web.cockpit import lead_view
-
-    info = {"kept": (0.8, 0.69, 0.53), "range": (-0.1, 1.93), "range_own": False}
-    v = lead_view(10_000, 3, info)
-    assert v == {"lead": 5_300, "lead_raw": 10_000, "kept": 0.53, "lead_lo": -1_000,
-                 "lead_hi": 19_300, "range_own": False}  # fmt: skip
-    assert lead_view(10_000, None, info)["lead"] == 6_900  # unknown band: mid
-
-
 T0 = 1_794_906_000
 ITEM = 4151
 
@@ -133,29 +123,3 @@ def test_outcomes_read_round_trips_and_the_six_hour_result_of_linked_app_picks(t
             (77 * 30, 25 * (net_proceeds(1099) - 990) + 10 * net_proceeds(1050) - cost)
         ]
     assert lead.fit_range(pairs) is None  # one pick: the replay's range stays
-
-
-def test_a_range_that_includes_a_loss_says_so_on_the_row(tmp_path, monkeypatch):
-    import test_web_buy_now as b
-    import test_web_trade_log as t
-    from fastapi.testclient import TestClient
-
-    from ge_advisor import screener
-    from ge_advisor.web.app import create_app
-
-    monkeypatch.setattr(screener, "_cached", None)
-    monkeypatch.setattr(
-        lead, "load", lambda *a: {"kept": (0.8, 0.5, 0.5), "range": (-0.25, 1.5), "range_own": True}
-    )
-    row = replace(t.cand(), ep=20_000, numbers=t.cand().numbers | dict(
-        K=12, touch_buy=300.0, touch_sell=600.0, hourly_buy_vol=1200.0, buy_time_h=1.0,
-        sell_time_h=1.0, liquidity_tier=2, expected_sold_units=2))  # fmt: skip
-    monkeypatch.setattr(screener, "run_screen", lambda *a, **kw: ([row], t.meta()))
-    cfg = t.make_cfg(tmp_path / "loss.db")
-    with TestClient(create_app(cfg, run_ingest=False, clock=lambda: t.NOW)) as client:
-        buy = b.buy_section(client.get("/flip").text)
-    cell = t.row(buy, "plan", t.WHIP).split('class="c-profit', 1)[1].split("</td>", 1)[0]
-    assert "≈ +10.0K" in cell  # 20,000 x the mid band's 0.5
-    assert ">loss 5.0K to +30.0K<" in cell
-    assert "8 in 10 of your app picks ended between a loss of 5,000 gp and 30,000 gp" in buy
-    assert "+20.0K at the full margin, ≈ +10.0K at the 50% fills like this keep" in buy

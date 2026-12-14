@@ -1,13 +1,9 @@
-from contextlib import closing
 from dataclasses import replace
 
 import pytest
-import test_web_trade_log as t
-from fastapi.testclient import TestClient
 
-from ge_advisor import db, screener, settings
+from ge_advisor import settings
 from ge_advisor.engine.model import OVERNIGHT_DEFAULTS, Params
-from ge_advisor.web.app import create_app
 
 
 def test_the_code_defaults_are_the_settings():
@@ -15,18 +11,6 @@ def test_the_code_defaults_are_the_settings():
     assert settings.load_params("session").capture == 0.2  # measured on the owner's offers (R1)
     night = settings.load_params("overnight")
     assert night == OVERNIGHT_DEFAULTS and night.horizon_h == float(Params().overnight_horizon_h)
-
-
-def test_stored_params_rows_are_ignored(tmp_path, monkeypatch):
-    cfg = t.make_cfg(tmp_path / "settings.db")
-    monkeypatch.setattr(screener, "run_screen", lambda *a, **kw: ([], t.meta()))
-    with closing(db.account_connection(cfg)) as conn, conn:
-        conn.executemany(
-            "INSERT INTO settings (key, value_json) VALUES (?, ?)",
-            [("params.slots", "3"), ("params.max_order", "true"), ("params.horizon_h", "1e300")],
-        )
-    with TestClient(create_app(cfg, run_ingest=False, clock=t.Clock(t.NOW))) as client:
-        assert t.strip(client.get("/flip").text)["slots"] == "8"
 
 
 def test_set_params_changes_both_modes_but_not_the_overnight_horizon(set_params):

@@ -3,7 +3,6 @@
 from collections.abc import Sequence
 
 from ge_advisor.engine._bridge import call
-
 from ge_advisor.engine.model import Bucket, Params
 
 FLAG_LIMIT_UNKNOWN = "buy limit unknown"

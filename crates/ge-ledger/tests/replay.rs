@@ -1,5 +1,6 @@
-//! Differential replay of tests/reference.py. SHA-256 covers ordered raw
-//! SQLite rows, including JSON text, IDs, money, and nullable columns.
+//! Differential replay of the Python fold recorded in replay.json. Its generator,
+//! tests/reference.py, is kept at the archive/python-app tag. SHA-256 covers
+//! ordered raw SQLite rows, including JSON text, IDs, money, and nullable columns.
 use std::collections::BTreeMap;
 
 use ge_ledger::{

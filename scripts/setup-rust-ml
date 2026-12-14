@@ -1,6 +1,6 @@
 #!/bin/sh
-# Install the workspace's engine in an isolated research environment. Keep
-# the Python reference in .venv available for comparisons against this wheel.
+# Install the workspace's engine in an isolated research environment. The
+# engine is Rust only, so the study and the Python tests run here.
 set -eu
 cd "$(dirname "$0")/.."
 export UV_PROJECT_ENVIRONMENT="$PWD/target/rust-ml"

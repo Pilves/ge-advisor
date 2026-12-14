@@ -1,4 +1,5 @@
-//! Offline reader for scripts/rust_screen_parity.py. Each line is a
+//! Offline reader for scripts/rust_screen_parity.py (archive/python-app
+//! tag). Each line is a
 //! recorded UTC clock and budget. Keep the process alive to exercise cache
 //! invalidation while the Python driver walks its private snapshot backward.
 use ge_core::model::Context;

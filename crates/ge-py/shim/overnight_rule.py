@@ -5,7 +5,6 @@ from functools import lru_cache
 
 from ge_advisor.engine._bridge import call, candidate
 from ge_advisor.engine._bridge import rank as _rank
-
 from ge_advisor.engine.features import HOUR
 from ge_advisor.engine.model import Bucket, Candidate, Context, ItemData, Params
 
