@@ -165,6 +165,7 @@ fn printf(spec: &str, args: Rest<Value>) -> Result<String, Error> {
     let n = args.first().and_then(value).ok_or_else(missing)?;
     Ok(match spec {
         "%+.0f" => format!("{n:+.0}"),
+        "%+.0f pts" => format!("{n:+.0} pts"),
         "%+.1f" => format!("{n:+.1}"),
         "%.0f%%" => format!("{n:.0}%"),
         "%.1f" => format!("{n:.1}"),
@@ -311,5 +312,9 @@ mod tests {
         assert_eq!(ago(Some(3601.0)), "1 h");
         assert_eq!(ago(Some(183600.0)), "2 d 3 h");
         assert_eq!(ago(None), DASH);
+        let pts = |v: f64| printf("%+.0f pts", Rest(vec![Value::from(v)])).unwrap();
+        assert_eq!(pts(3.0), "+3 pts");
+        assert_eq!(pts(-12.0), "-12 pts");
+        assert_eq!(pts(0.0), "+0 pts");
     }
 }
