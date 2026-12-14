@@ -116,6 +116,25 @@ systemctl --user start ge-advisor-update.service
 
 Existing user services on the host use a persistent user manager. Keep deployment-specific Compose settings in `~/.config/ge-advisor/release.env` with mode 0600 if needed. Both ordinary and immediate timer runs use that file. The release checkout is a temporary Git export. Redeploy changes to the host-owned updater itself by repeating the install commands.
 
+### Restart a hung service
+
+Compose restarts a container only when its process exits. A process that hangs stays marked
+unhealthy and keeps serving errors. Every minute the watchdog restarts any container that Docker
+reports unhealthy in the `osrs-flipper` project. It skips a container it has already restarted in
+the last 15 minutes and does nothing while an update is running. Before each restart it saves the
+container's logs and thread stacks under `~/.local/share/ge-advisor/incidents/`. The stacks need
+gdb and passwordless sudo, and the restart happens even without them. The image's binary is
+stripped, so the stacks hold raw addresses, which `maps.txt` lets you resolve against an
+unstripped build of the same commit.
+
+```sh
+install -Dm755 deploy/watchdog.sh "$HOME/.local/bin/ge-advisor-watchdog"
+install -Dm644 deploy/ge-advisor-watchdog.service "$HOME/.config/systemd/user/ge-advisor-watchdog.service"
+install -Dm644 deploy/ge-advisor-watchdog.timer "$HOME/.config/systemd/user/ge-advisor-watchdog.timer"
+systemctl --user daemon-reload
+systemctl --user enable --now ge-advisor-watchdog.timer
+```
+
 ### Keep the installed private collector current
 
 On the host that already runs the private RuneLite collector, create this opt-in marker once.

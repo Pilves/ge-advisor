@@ -1,0 +1,8 @@
+[Unit]
+Description=Restart ge-advisor containers Docker reports unhealthy, saving stacks first
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=%h/.local/bin/ge-advisor-watchdog
+TimeoutStartSec=10min
