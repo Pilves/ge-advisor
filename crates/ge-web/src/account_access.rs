@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use std::net::{IpAddr, Ipv6Addr};
 
 pub(super) const MAX_BODY: usize = 1024;
-const DESCRIPTION: &str = "Tells you what to flip on the OSRS Grand Exchange: what to buy, at what price, how many, and what to sell it for. Reads your offers through the GE Bridge RuneLite plugin.";
+const DESCRIPTION: &str = "Free OSRS flipping advisor: what to buy on the Grand Exchange, at what price, how many, and what to sell it for, from your GE Bridge RuneLite plugin.";
 
 // Explicit exceptions only. Adding a private asset never makes it public.
 const PUBLIC_FILES: [(&str, &str); 9] = [

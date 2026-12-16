@@ -89,9 +89,22 @@ async fn welcome_and_account_screens_and_only_the_required_files() {
         "href=\"/access\"",
         "href=\"/access?pair\"",
         "Example, not live prices",
+        "<link rel=\"canonical\" href=\"https://game.test/\">",
     ] {
         assert!(home.text().contains(marker), "{marker}");
     }
+    assert!(!home.text().contains("noindex"));
+    let ld = home
+        .text()
+        .split("<script type=\"application/ld+json\">")
+        .nth(1)
+        .and_then(|rest| rest.split("</script>").next())
+        .unwrap()
+        .to_owned();
+    let ld: serde_json::Value = serde_json::from_str(&ld).unwrap();
+    assert_eq!(ld["@type"], "WebApplication");
+    assert_eq!(ld["url"], "https://game.test/");
+    assert!(ld["description"].as_str().unwrap().contains("OSRS"));
     assert!(home.text().contains(&format!(
         "renews its {}-day sign-in",
         DEVICE_SECONDS / 86400
@@ -124,6 +137,10 @@ async fn welcome_and_account_screens_and_only_the_required_files() {
     let page = site.get("/access", &[]).await;
     assert_eq!(page.code, 200);
     assert_eq!(page.headers[header::REFERRER_POLICY], "no-referrer");
+    assert!(
+        page.text()
+            .contains("<meta name=\"robots\" content=\"noindex\">")
+    );
     assert!(!page.text().contains("id=\"delete-account\""));
     for id in "signup choose-folder link-folder folder folder-list found-text continue view-advice folder-help returning secret secret-copy game-note owner-claim message".split_whitespace(){
         assert!(page.text().contains(&format!("id=\"{id}\"")),"{id}");

@@ -6,7 +6,8 @@
 {% set active_page = 'account' %}
 {% set public_page = 'access' %}
 {% block page_title %}{{ 'Account' if signed_in else 'Connect your game' }} · GE Advisor{% endblock %}
-{% block social %}<meta name="description" content="Connect GE Bridge to GE Advisor, or pair this device with a code.">{% endblock %}
+{% block social %}<meta name="description" content="Connect GE Bridge to GE Advisor, or pair this device with a code.">
+<meta name="robots" content="noindex">{% endblock %}
 {% block htmx %}{% endblock %}
 {% block topbar %}{% if signed_in %}{{ super() }}{% else %}{% include "_public_header.html" %}{% endif %}{% endblock %}
 {% block style %}

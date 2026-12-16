@@ -4,12 +4,13 @@
     of the account hash leaves the PC, sessions last session_days (accounts.DEVICE_SECONDS). -#}
 {% extends "base.html" %}
 {% set public_page = 'welcome' %}
-{% block page_title %}GE Advisor · what to flip on the Grand Exchange{% endblock %}
+{% block page_title %}OSRS flipping advisor: what to flip on the Grand Exchange · GE Advisor{% endblock %}
 {% block social %}
 <meta name="description" content="{{ description }}">
+<link rel="canonical" href="{{ request.base_url }}">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="GE Advisor">
-<meta property="og:title" content="GE Advisor · what to flip on the Grand Exchange">
+<meta property="og:title" content="OSRS flipping advisor: what to flip on the Grand Exchange">
 <meta property="og:description" content="{{ description }}">
 <meta property="og:url" content="{{ request.base_url }}">
 <meta property="og:image" content="{{ request.base_url }}static/share.png">
@@ -17,6 +18,7 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="GE Advisor: a list of Grand Exchange offers to place, with prices and quantities">
 <meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"GE Advisor","url":{{ request.base_url|tojson }},"description":{{ description|tojson }},"applicationCategory":"GameApplication","operatingSystem":"Windows, macOS, Linux (Chrome or Edge)","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"sameAs":["https://github.com/Pilves/ge-advisor"]}</script>
 {% endblock %}
 {% block htmx %}{% endblock %}
 {% block topbar %}{% include "_public_header.html" %}{% endblock %}
@@ -30,6 +32,7 @@
   .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); gap: var(--s6) 4rem; align-items: center; padding: 4rem 0 0; }
   .hero h1 { max-width: 14ch; margin: 0 0 var(--s4); font-size: clamp(2.125rem, 1.35rem + 2.4vw, 3.25rem); font-weight: 750; line-height: 1.05; letter-spacing: -.028em; text-wrap: balance; }
   .hero .lede { max-width: 33rem; font-size: 1.125rem; }
+  .hero .kicker { margin: 0 0 var(--s2); color: var(--muted); font-size: var(--t-sm); font-weight: 600; }
   .cta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s5); }
   .cta > a:not(.btn) { font-weight: 600; }
   .promises { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); margin: var(--s5) 0 0; padding: 0; list-style: none; color: var(--muted); font-size: var(--t-sm); font-weight: 550; }
@@ -103,6 +106,7 @@
 <div class="wl">
   <section class="hero" aria-labelledby="hero-h">
     <div>
+      <p class="kicker">OSRS Grand Exchange flipping</p>
       <h1 id="hero-h">What to flip next, with the numbers to type</h1>
       <p class="lede">GE Advisor reads your Grand Exchange offers through the GE Bridge plugin and tells you what to buy, at what price, how many, and what to sell it for. You place every offer yourself.</p>
       <div class="cta">
@@ -160,7 +164,7 @@
     </div>
   </section>
 
-  <p class="site-foot">Prices: OSRS Wiki real-time prices. GE Bridge is on the RuneLite Plugin Hub. Not affiliated with Jagex.</p>
+  <p class="site-foot">Prices: OSRS Wiki real-time prices. GE Bridge is on the RuneLite Plugin Hub. <a href="https://github.com/Pilves/ge-advisor">Open source on GitHub</a>. Not affiliated with Jagex.</p>
 </div>
 {% endblock %}
 {% block scripts %}
