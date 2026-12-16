@@ -1,6 +1,6 @@
-# ge-advisor
+# ge-advisor: OSRS Grand Exchange flipping advisor
 
-An advisory-only flipping advisor for the Old School RuneScape Grand Exchange. It reads the
+An advisory-only GE flipping advisor for Old School RuneScape (OSRS). It reads the
 [OSRS Wiki real-time prices API](https://oldschool.runescape.wiki/w/RuneScape:Real-time_Prices)
 and your own GE state from the GE Bridge RuneLite plugin, and plans one offer for each free GE
 slot: what to buy, at what price, how many, and where to list it afterwards. You place every
