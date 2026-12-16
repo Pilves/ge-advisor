@@ -9,6 +9,10 @@ offer in the game yourself. The app never reads or touches the game client.
 **Hosted instance: [flipping.hetk.es](https://flipping.hetk.es/).** Registration is open and
 each account keeps its own trades, cash and credentials.
 
+![The Flip screen: one bid per free GE slot, with buy price, quantity and the current instant-buy and instant-sell prices](docs/flip.png)
+
+*The Flip screen with 50M cash and eight empty slots. Item pictures are from the OSRS Wiki.*
+
 ## Use the hosted instance
 
 1. Install and enable **GE Bridge** from RuneLite's Plugin Hub and log in to the game.
