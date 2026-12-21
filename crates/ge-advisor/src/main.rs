@@ -307,7 +307,8 @@ impl JsonEvents {
         }
         let event = fields["event"].as_str().unwrap_or_default();
         let kind = fields["kind"].as_str().unwrap_or_default();
-        let Some(held) = limit.admit(logger, &format!("{event}/{kind}"), now) else {
+        let route = fields["route"].as_str().unwrap_or_default();
+        let Some(held) = limit.admit(logger, &format!("{event}/{kind}/{route}"), now) else {
             return false;
         };
         if held > 0 {

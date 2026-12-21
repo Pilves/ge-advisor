@@ -671,3 +671,50 @@ async fn check_ins_opt_in_is_private_to_one_authenticated_account() {
     );
     site.shutdown().await;
 }
+
+#[tokio::test]
+async fn an_account_page_failure_is_logged_once_with_its_route() {
+    let site = TestSite::new().await;
+    let guest = site.player("a", false);
+    let headers = [("cookie", guest.cookie.as_str())];
+    assert_eq!(site.get("/positions", &headers).await.code, 200);
+    db::account_connection(&guest.cfg)
+        .unwrap()
+        .execute("DROP TABLE holding_dismissals", [])
+        .unwrap();
+    let log = crate::error::tests::Log::default();
+    let _capture = log.capture();
+    let response = site
+        .router
+        .clone()
+        .oneshot(request("/positions", &headers, None))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let line = log.text();
+    assert_eq!(line.matches("request_failed").count(), 1, "{line}");
+    assert!(line.contains("\"route\":\"/positions\""), "{line}");
+    assert!(!line.contains(&guest.token), "{line}");
+    site.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_account_that_cannot_open_is_logged_with_its_cause() {
+    let site = TestSite::new().await;
+    let guest = site.player("a", false);
+    std::fs::write(db::account_path(&guest.cfg), b"not a database").unwrap();
+    let log = crate::error::tests::Log::default();
+    let _capture = log.capture();
+    let response = site
+        .router
+        .clone()
+        .oneshot(request("/positions", &[("cookie", &guest.cookie)], None))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let text = log.text();
+    assert!(text.contains("account_activation_failed"), "{text}");
+    assert!(text.contains("\"error\":"), "{text}");
+    assert!(!text.contains(&guest.store), "{text}");
+    site.shutdown().await;
+}

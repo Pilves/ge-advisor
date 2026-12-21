@@ -4,7 +4,12 @@
 
 mod lifecycle;
 
-use crate::{Clock, Error, Result, account_access, blocking, health, stream, templates::Templates};
+use crate::{
+    Clock, Error, Result, account_access, blocking,
+    error::{report_faults, server_errors},
+    health, stream,
+    templates::Templates,
+};
 use axum::{
     Json, Router,
     body::Body,
@@ -179,6 +184,7 @@ impl Public {
             .route("/healthz", get(public_health))
             .fallback(dispatch)
             .layer(middleware::from_fn_with_state(self.ctx.clone(), boundary))
+            .layer(middleware::from_fn(report_faults))
             .with_state(self.ctx.clone())
     }
 
@@ -341,7 +347,7 @@ async fn boundary(State(ctx): State<Context>, req: Request, next: Next) -> Respo
         next.run(Request::from_parts(parts, body)).await
     })
     .await
-    .unwrap_or_else(|_| detail(500, "Internal Server Error"));
+    .unwrap_or_else(|e| Error::from(e).into_response());
     private(response)
 }
 
@@ -356,6 +362,7 @@ async fn public_health(State(ctx): State<Context>) -> Result<Response> {
                 }
             }
         }
+        summary["server_errors"] = json!(server_errors());
         Ok((
             if ok {
                 StatusCode::OK

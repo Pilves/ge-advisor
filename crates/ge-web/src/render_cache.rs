@@ -4,6 +4,7 @@
 use crate::{
     Clock, Error, Result, blocking,
     cockpit::{DEFAULT_PAGE, ORDER, Part, PlanQuery},
+    error::Fault,
     stream,
 };
 use ge_store::{config::Config, db, pulse::Pulse};
@@ -145,6 +146,7 @@ struct Output {
 enum Failure {
     Http(u16, String),
     StoreChanged(&'static str),
+    Internal(Fault),
 }
 struct Generation {
     seq: u64,
@@ -418,7 +420,7 @@ impl Shared {
                     out.failure = Some(match e {
                         Error::Http { status, message } => Failure::Http(status.as_u16(), message),
                         Error::StoreChanged(message) => Failure::StoreChanged(message),
-                        _ => Failure::Http(500, "Internal Server Error".into()),
+                        e => Failure::Internal(Fault::of(&e)),
                     });
                 }
                 out.done = true;
@@ -590,6 +592,7 @@ impl Cache {
                     return Err(match failure {
                         Failure::Http(status, msg) => Error::http(*status, msg.clone()),
                         Failure::StoreChanged(msg) => Error::StoreChanged(msg),
+                        Failure::Internal(fault) => Error::Computed(fault.clone()),
                     });
                 }
                 let g = match &target {

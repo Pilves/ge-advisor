@@ -252,6 +252,8 @@ impl Templates {
 }
 
 #[cfg(test)]
+mod row_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]

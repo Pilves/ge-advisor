@@ -183,7 +183,13 @@ impl Lease {
         let ready = self
             .entry
             .ready
-            .get_or_init(|| async { self.entry.activate(ctx).await.ok() })
+            .get_or_init(|| async {
+                let account = self.entry.activate(ctx).await;
+                // The 503 this becomes cannot say why.
+                account
+                    .inspect_err(|e| tracing::error!(event = "account_activation_failed", error=%e))
+                    .ok()
+            })
             .await;
         if ready.is_none() {
             let mut pool = ctx.pool.lock().unwrap_or_else(|e| e.into_inner());

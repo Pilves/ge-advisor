@@ -180,6 +180,7 @@ impl AppState {
             .method_not_allowed_fallback(|| async { Error::http(405, "Method Not Allowed") })
             .fallback(|| async { Error::http(404, "Not Found") })
             .layer(DefaultBodyLimit::max(4 * 1024 * 1024))
+            .layer(middleware::from_fn(error::report_faults))
             .layer(middleware::from_fn_with_state(self.clone(), error_page))
             .layer(
                 CompressionLayer::new()
@@ -258,6 +259,9 @@ async fn error_page(State(state): State<AppState>, req: Request, next: Next) -> 
         Err(_) => return res,
     };
     *page.status_mut() = status;
+    if let Some(reported) = res.extensions().get::<error::Reported>() {
+        page.extensions_mut().insert(*reported);
+    }
     if let Some(allow) = res.headers().get(header::ALLOW) {
         page.headers_mut().insert(header::ALLOW, allow.clone());
     }
@@ -272,11 +276,12 @@ async fn connect(State(state): State<AppState>, headers: HeaderMap) -> Result<Re
 }
 async fn healthz(State(state): State<AppState>) -> Result<Response> {
     blocking(move || {
-        let (ok, body) = health(
+        let (ok, mut body) = health(
             &db::market_connection(&state.cfg, true)?,
             state.time(),
             &state.cfg,
         )?;
+        body["server_errors"] = json!(error::server_errors());
         Ok((
             if ok {
                 StatusCode::OK
