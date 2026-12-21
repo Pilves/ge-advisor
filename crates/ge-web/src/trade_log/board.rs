@@ -259,10 +259,18 @@ pub fn slot_board(snap: &Snapshot<'_>, ge: Option<&Value>) -> Result<Vec<Value>>
             (None, None)
         };
         let last_fill = if let Some(id) = lifecycle {
+            // A fill first seen after an absence may be hours old: date it at the last
+            // sighting before, so it is neither "just now" nor a new start for patience.
             conn.prepare_cached(
-                "SELECT max(interval_high_ts) FROM offer_fill_events WHERE lifecycle_id=?",
+                "SELECT max(CASE WHEN interval_high_ts - interval_low_ts <= ?
+                    THEN interval_high_ts ELSE interval_low_ts END)
+                 FROM offer_fill_events WHERE lifecycle_id=?",
             )?
-            .query_row([id], |r| r.get::<_, Option<i64>>(0))?
+            .query_row([offer_ledger::FILL_TIME_QUALITY_S, id], |r| {
+                r.get::<_, Option<i64>>(0)
+            })?
+            // Nothing dates a fill before the offer itself: one first seen part-filled has none.
+            .filter(|&t| t >= placed)
         } else {
             None
         };

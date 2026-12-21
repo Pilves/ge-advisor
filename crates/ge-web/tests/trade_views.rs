@@ -316,3 +316,81 @@ fn linked_asks_and_overnight_windows_drive_slot_and_carried_calls() -> Result<()
     }
     Ok(())
 }
+
+/// The board row `later` seconds after an offer, seen empty, then open and unfilled, is first
+/// seen 40% filled `gap` seconds on.
+fn part_filled_after(side: &str, price: i64, gap: i64, later: i64, watched: bool) -> Result<Value> {
+    use ge_core::model::Params;
+    let now = 1_794_906_000i64;
+    let last = now - gap;
+    let item = 4151;
+    let cfg = Config::default();
+    let params = Params::default();
+    let conn = db::connect(":memory:")?;
+    db::migrate(&conn)?;
+    conn.execute(
+        "INSERT INTO items(item_id,name,members,buy_limit,updated_at) VALUES(?,'Whip',1,70,?)",
+        [item, now],
+    )?;
+    for i in 1..=(9 * 12) {
+        let ts = now + later - i * 300;
+        conn.execute(
+            "INSERT INTO bucket_5m VALUES (?,?,1051,50,1000,50)",
+            [ts, item],
+        )?;
+        conn.execute(
+            "INSERT INTO fetch_log VALUES ('5m',?,?,200,1500,0)",
+            [ts, ts + 20],
+        )?;
+    }
+    let buy = side == "buy";
+    let state = if buy { "BUYING" } else { "SELLING" };
+    let see = |at: i64, filled: Option<i64>| -> Result<Value> {
+        let mut slots = (0..8)
+            .map(|i| json!({"state":"EMPTY","slot":i,"item_id":0,"price":0,"qty":0,"filled":0,"spent":0,"seen":true}))
+            .collect::<Vec<_>>();
+        if let Some(filled) = filled {
+            slots[0] = json!({"state":state,"slot":0,"item_id":item,"price":price,"qty":1000,
+                "filled":filled,"spent":filled * price,"seen":true});
+        }
+        let board = json!({"saved_at":at,"logged_in":true,"bank_seen":at,"bank_loaded":true,
+            "inventory_loaded":true,"ge_loaded":true,"bank_cash":0,"inventory_cash":0,
+            "inventory":[],"slots":slots});
+        ge_bridge::save(&conn, &board, at, None)?;
+        Ok(board)
+    };
+    see(last - 120, None)?;
+    if watched {
+        see(last - 60, Some(0))?;
+        see(last, Some(0))?;
+    }
+    see(now, Some(400))?;
+    let now = now + later;
+    see(now, Some(400))?;
+    let ge = ge_bridge::load(&conn, now)?;
+    let exempt = reference_data::load_tax_exempt();
+    let snap = Snapshot::new(&conn, now, &cfg, &params, exempt)?;
+    Ok(trade_log::slot_board(&snap, ge.as_ref())?.remove(0))
+}
+
+/// A fill first seen at login happened at some unknown time during the absence.
+#[test]
+fn a_fill_made_while_away_is_not_a_fill_just_now() -> Result<()> {
+    let now = 1_794_906_000i64;
+    let bid = part_filled_after("buy", 976, 7 * 3600, 30, true)?;
+    assert_eq!(bid["verdict"], "behind", "{bid}");
+    assert_eq!(bid["last_fill_ts"], now - 7 * 3600);
+    // The bars never reach this ask: the two hours run from placement, also after the first ten minutes.
+    for later in [30, 700] {
+        let ask = part_filled_after("sell", 1200, 7 * 3600, later, true)?;
+        assert_eq!(ask["verdict"], "behind", "{later}: {ask}");
+    }
+    // Seen filling within a few minutes: still a fresh fill.
+    let bid = part_filled_after("buy", 976, 300, 30, true)?;
+    assert_eq!(bid["verdict"], "filling", "{bid}");
+    assert_eq!(bid["last_fill_ts"], now);
+    // First seen at login: nothing is known about a time before the offer was seen.
+    let bid = part_filled_after("buy", 976, 7 * 3600, 30, false)?;
+    assert_eq!(bid["last_fill_ts"], Value::Null, "{bid}");
+    Ok(())
+}
