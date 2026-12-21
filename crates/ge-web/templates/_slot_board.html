@@ -21,7 +21,7 @@
 {%- elif s.verdict == 'filling' %}Filling: keep{% if s.idle_s is not none %} (last fill {{ s.idle_s|span }} ago){% endif %}{% if s.unit_profit is not none %}, {{ s.unit_profit|gp }} gp each after tax{% endif %}
 {%- elif s.verdict == 'at_market' %}At market: keep{% if s.unit_profit is not none %} ({{ s.unit_profit|gp }} gp each after tax){% endif %}
 {%- elif s.verdict == 'behind' %}Behind: {{ 'raise' if s.side == 'buy' else 'lower' }} to {{ s.action_price|gp }} gp{% if s.side == 'buy' and s.action_qty < s.remaining %} for {{ s.action_qty|gp }} units{% endif %}{% if s.unit_profit is not none %} ({{ s.unit_profit|gp }} gp each after tax){% endif %}
-{%- elif s.verdict == 'cut' %}Cut: lower to {{ s.action_price|gp }} gp, loses {{ (-s.total_gp)|gp }} gp (break-even {{ s.break_even|gp }} gp; {{ s.note }})
+{%- elif s.verdict == 'cut' %}Cut: lower to {{ s.action_price|gp }} gp, loses {{ (-(s.total_gp))|gp }} gp (break-even {{ s.break_even|gp }} gp; {{ s.note }})
 {%- elif s.verdict == 'hold' %}Hold: {% if s.action == 'reprice' %}lower to {{ s.action_price|gp }} gp, your break-even{% else %}keep {{ s.price|gp }} gp{% if s.break_even is not none %} (break-even {{ s.break_even|gp }} gp){% endif %}{% endif %}; {% if s.market is not none %}the market is at {{ s.market|gp }} gp, and {% endif %}{{ s.note }}
 {%- elif s.verdict == 'no_margin' %}No margin: cancel; at {{ s.action_price|gp }} gp it would make {{ s.unit_profit|gp }} gp each{% if s.note %} ({{ s.note }}){% endif %}
 {%- elif s.verdict == 'dead' %}Dead: free this slot (no fill in {{ s.idle_s|span }})
@@ -30,7 +30,7 @@
 {%- elif s.verdict == 'life_over' %}Timed out: cancel; frees {% if s.collected_gp is none %}at least {% endif %}{{ s.collect_gp|gp }} gp for the next pick (no fill in {{ s.idle_s|span }})
 {%- elif s.verdict == 'no_trades' %}No trades lately: wait
 {%- elif s.verdict in ('buy_complete', 'sell_complete') and s.collect_gp is none %}Check the collection box (balance unknown)
-{%- elif s.verdict == 'buy_complete' %}Bought: collect {{ s.collect_qty|gp }}{% if s.collect_gp %} and {{ s.collect_gp|gp }} gp{% endif %}{% if s.action == 'list' %}, sell at {{ s.action_price|gp }} gp ({% if s.basis in ('planned', 'market') %}{{ {'planned': 'the ask this buy was planned at', 'market': '15-min price'}[s.basis] }}; {% endif %}{% if s.total_gp is not none and s.total_gp < 0 %}loses {{ (-s.total_gp)|gp }} gp{% else %}{{ s.unit_profit|gp }} gp each after tax{% endif %}; break-even {{ s.break_even|gp }} gp{% if s.note %}; {{ s.note }}{% endif %}){% endif %}
+{%- elif s.verdict == 'buy_complete' %}Bought: collect {{ s.collect_qty|gp }}{% if s.collect_gp %} and {{ s.collect_gp|gp }} gp{% endif %}{% if s.action == 'list' %}, sell at {{ s.action_price|gp }} gp ({% if s.basis in ('planned', 'market') %}{{ {'planned': 'the ask this buy was planned at', 'market': '15-min price'}[s.basis] }}; {% endif %}{% if s.total_gp is not none and s.total_gp < 0 %}loses {{ (-(s.total_gp))|gp }} gp{% else %}{{ s.unit_profit|gp }} gp each after tax{% endif %}; break-even {{ s.break_even|gp }} gp{% if s.note %}; {{ s.note }}{% endif %}){% endif %}
 {%- elif s.verdict == 'sell_complete' %}Sold: collect {% if s.collect_minimum %}at least {% endif %}{{ s.collect_gp|gp }} gp{% if s.collect_qty %} and {{ s.collect_qty|gp }} unsold{% endif %}{% if s.realised_profit_gp is not none %} (flip profit {{ s.realised_profit_gp|gp }} gp){% endif %}
 {%- elif s.verdict == 'stale' %}Prices stale
 {%- else %}Offer price unknown{% endif %}

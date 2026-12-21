@@ -72,7 +72,7 @@
         <td class="c-sell n">{{ copy(h.ask, 'List at', h.name) }}</td>
         <td class="c-qty n">{{ copy(h.qty, 'Qty', h.name) }}</td>
         <td class="c-profit n" data-label="vs cost">{% if h.vs_cost is not none %}<span class="{{ 'pos' if h.vs_cost > 0 else 'neg' if h.vs_cost < 0 }}" title="{{ h.vs_cost|gp }} gp after tax against an average cost of {{ h.avg_cost|gp }}">{{ h.vs_cost|signed }}</span>{% else %}<span class="muted">cost unknown</span>{% endif %}</td>
-        <td class="c-time" data-label="Why">{% if h.verdict == 'hold' %}{{ '%.1f'|format(-h.depth * 100) }}% under its 24 h median<span class="sub">leave until {{ night.until|day_clock }}</span>{% elif h.verdict == 'break_even' %}Market under your cost<span class="sub">leave until {{ night.until|day_clock }}, then the going price</span>{% else %}No dip<span class="sub">next session move it with the market</span>{% endif %}</td>
+        <td class="c-time" data-label="Why">{% if h.verdict == 'hold' %}{{ '%.1f'|format(-(h.depth) * 100) }}% under its 24 h median<span class="sub">leave until {{ night.until|day_clock }}</span>{% elif h.verdict == 'break_even' %}Market under your cost<span class="sub">leave until {{ night.until|day_clock }}, then the going price</span>{% else %}No dip<span class="sub">next session move it with the market</span>{% endif %}</td>
         {%- else %}
         <td class="c-time muted" colspan="4">Too few trades in the last day to call</td>
         {%- endif %}

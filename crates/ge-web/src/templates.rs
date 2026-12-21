@@ -270,4 +270,55 @@ mod tests {
         assert!(asset("favicon.svg").is_some());
         assert!(asset("../templates/base.html").is_none());
     }
+
+    /// `-x.y` written inside a `{{ }}` or `{% %}` tag, as unary minus.
+    fn negated_attributes(source: &str) -> Vec<&str> {
+        let mut found = vec![];
+        let mut rest = source;
+        while let Some(open) = rest.find(['{']) {
+            rest = &rest[open + 1..];
+            let close = match rest.as_bytes().first() {
+                Some(b'{') => "}}",
+                Some(b'%') => "%}",
+                _ => continue,
+            };
+            let body = &rest[1..rest.find(close).unwrap_or(rest.len())];
+            let b = body.as_bytes();
+            for i in (0..b.len()).filter(|&i| b[i] == b'-') {
+                let unary = body[..i]
+                    .trim_end()
+                    .bytes()
+                    .last()
+                    .is_some_and(|c| b"(,=~*+/<>[".contains(&c));
+                let end = body[i + 1..]
+                    .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                    .map_or(b.len(), |n| i + 1 + n);
+                if unary && end > i + 1 && matches!(b.get(end), Some(b'.' | b'[')) {
+                    found.push(&body[i..=end]);
+                }
+            }
+        }
+        found
+    }
+
+    /// MiniJinja binds unary minus tighter than attribute access, unlike
+    /// Jinja: `-r.total_gp` negates `r`, and fails only when that branch renders.
+    #[test]
+    fn unary_minus_wraps_attribute_access() {
+        assert_eq!(
+            negated_attributes("{{ (-r.gp)|gp }} {{ '%d'|format(-h.d * 2) }}"),
+            ["-r.", "-h."]
+        );
+        let fine = "{%- if a - b.c -%}{{ -(r.gp) }} {{ -1 }}<i class=\"act-m\">";
+        assert!(negated_attributes(fine).is_empty());
+        let found = TEMPLATES
+            .iter()
+            .flat_map(|&(name, source)| {
+                negated_attributes(source)
+                    .into_iter()
+                    .map(move |s| (name, s))
+            })
+            .collect::<Vec<_>>();
+        assert!(found.is_empty(), "write -(x.y), not -x.y: {found:?}");
+    }
 }

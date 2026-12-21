@@ -100,12 +100,12 @@ Fills only if a seller dumps: the last hour's instant-sells traded 50 bp or more
 {#- The range under a Flip now row's lead (cockpit.lead_view): where 8 in 10 such picks ended, a
     loss said in words. #}
 {% macro range_text(o) -%}
-8 in 10 {{ 'of your app picks' if o.range_own else 'similar picks in a replay of a week' }} ended between {% if o.lead_lo < 0 %}a loss of {{ (-o.lead_lo)|gp }} gp{% else %}{{ o.lead_lo|gp }} gp{% endif %} and {% if o.lead_hi < 0 %}a loss of {{ (-o.lead_hi)|gp }} gp{% else %}{{ o.lead_hi|gp }} gp{% endif %}, counting units unsold after 6 h at the instant-sell price{% if o.range_own %}. Older picks can use forecasts saved with the recommendation{% endif %}
+8 in 10 {{ 'of your app picks' if o.range_own else 'similar picks in a replay of a week' }} ended between {% if o.lead_lo < 0 %}a loss of {{ (-(o.lead_lo))|gp }} gp{% else %}{{ o.lead_lo|gp }} gp{% endif %} and {% if o.lead_hi < 0 %}a loss of {{ (-(o.lead_hi))|gp }} gp{% else %}{{ o.lead_hi|gp }} gp{% endif %}, counting units unsold after 6 h at the instant-sell price{% if o.range_own %}. Older picks can use forecasts saved with the recommendation{% endif %}
 {%- endmacro %}
 
 {% macro lead_range(o) -%}
-{%- if o.lead_hi < 0 %}<span class="sub neg" title="{{ range_text(o) }}">loss {{ (-o.lead_hi)|gpk }}–{{ (-o.lead_lo)|gpk }}</span>
-{%- elif o.lead_lo < 0 %}<span class="sub neg" title="{{ range_text(o) }}">loss {{ (-o.lead_lo)|gpk }} to {{ o.lead_hi|signed }}</span>
+{%- if o.lead_hi < 0 %}<span class="sub neg" title="{{ range_text(o) }}">loss {{ (-(o.lead_hi))|gpk }}–{{ (-(o.lead_lo))|gpk }}</span>
+{%- elif o.lead_lo < 0 %}<span class="sub neg" title="{{ range_text(o) }}">loss {{ (-(o.lead_lo))|gpk }} to {{ o.lead_hi|signed }}</span>
 {%- else %}<span class="sub" title="{{ range_text(o) }}">{{ o.lead_lo|gpk }}–{{ o.lead_hi|gpk }}</span>{% endif %}
 {%- endmacro %}
 
