@@ -517,3 +517,94 @@ fn snapshot_matching_requires_evidence_before_the_opening_bracket() -> Result<()
     }
     Ok(())
 }
+
+/// A, shown 45 s before the buy, and B, shown `after_ms` after it: both at the placed price, both
+/// with a sampled forecast. The buy is placed at server time T; its stamp is the game PC's clock.
+fn placed_on_another_clock(lead_ms: i64, delay_s: i64, after_ms: i64) -> Result<Value> {
+    let c = account()?;
+    seed(&c, 1, AT - 45, 976, Some(9.), true)?;
+    seed(&c, 2, AT, 976, Some(99.), true)?;
+    c.execute(
+        "UPDATE recommendation_exposures SET forecast_json=json_set(forecast_json,
+        '$.recorded_at_ms',?) WHERE rec_id=2",
+        [T + after_ms],
+    )?;
+    let mut buy = placed();
+    buy["t"] = (T + lead_ms).into();
+    post(&c, &[buy], AT + delay_s)?;
+    link(&c)
+}
+
+#[test]
+fn a_fast_pc_clock_keeps_the_link_and_withholds_only_the_forecast() -> Result<()> {
+    // (clock lead ms, upload delay s); 4.2 s is the most seen on the game PC.
+    for (lead, delay) in [(1_010, 0), (4_200, 0), (4_200, 2), (30_000, 0)] {
+        let got = placed_on_another_clock(lead, delay, 500)?;
+        assert_eq!(got["status"], "app", "lead {lead}, delay {delay}");
+        assert_eq!(got["rec_id"], 1, "lead {lead}, delay {delay}");
+        assert_eq!(got["shown_rec_id"], 1);
+        assert_eq!(got["shown_ts"], AT - 45);
+        assert_eq!(got["rec_ask"], 1100);
+        assert!(got["forecast_json"].is_null() && got["expected_sold_qty"].is_null());
+        assert!(sample_json(&got, "shown_json")["expected_sold_qty"].is_null());
+    }
+    Ok(())
+}
+
+#[test]
+fn a_pick_shown_after_the_buy_never_wins_on_a_fast_clock() -> Result<()> {
+    // The lead exceeds the gap between the two exposures, so B's time is before the buy's stamp.
+    for lead in [1_010, 4_200, 50_000, 3_600_000] {
+        for after in [1, 500, 3_000] {
+            let got = placed_on_another_clock(lead, 0, after)?;
+            assert_ne!(got["rec_id"], 2, "lead {lead}, shown {after} ms after");
+            assert_ne!(
+                got["shown_rec_id"], 2,
+                "lead {lead}, shown {after} ms after"
+            );
+            // Too far ahead to place the earlier pick before the buy: say unknown, never "none".
+            if lead > 45_000 {
+                assert_eq!(got["status"], "unknown");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_pick_shown_after_the_buy_loses_although_it_precedes_the_late_receipt() -> Result<()> {
+    // The upload took 2 s on a clock 4.2 s ahead: only the lead shuts the later pick out.
+    let got = placed_on_another_clock(4_200, 2, 500)?;
+    assert_eq!(
+        (&got["rec_id"], &got["shown_rec_id"]),
+        (&1.into(), &1.into())
+    );
+    Ok(())
+}
+
+#[test]
+fn a_stamp_within_the_receipt_second_loses_no_pick() -> Result<()> {
+    // Receipt is stored in whole seconds, so this stamp does not show a fast clock.
+    let c = account()?;
+    seed(&c, 1, AT - 1, 976, Some(9.), true)?;
+    c.execute(
+        "UPDATE recommendation_exposures SET forecast_json=json_set(forecast_json,
+        '$.recorded_at_ms',?)",
+        [T - 500],
+    )?;
+    let mut buy = placed();
+    buy["t"] = (T + 800).into();
+    post(&c, &[buy], AT)?;
+    assert_eq!(link(&c)?["expected_sold_qty"], 9.);
+    Ok(())
+}
+
+#[test]
+fn a_slow_pc_clock_keeps_the_earlier_pick_and_its_forecast() -> Result<()> {
+    for lead in [-1_000, -5_000, -30_000] {
+        let got = placed_on_another_clock(lead, 0, 500)?;
+        assert_eq!(got["rec_id"], 1, "lead {lead}");
+        assert_eq!(got["expected_sold_qty"], 9., "lead {lead}");
+    }
+    Ok(())
+}

@@ -35,8 +35,12 @@ type Keys = BTreeSet<(i64, i64)>;
 fn query(sources: &str, where_sql: &str) -> String {
     format!(
         "SELECT o.offer_id AS buy_offer_id,o.item_id,o.price,o.placed_ts,
-                CASE WHEN g.t_ms < (g.received_at + 1) * 1000
-                THEN min(g.t_ms,g.received_at * 1000) END AS forecast_cutoff_ms,l.*
+                g.t_ms >= (g.received_at + 1) * 1000 AS pc_ahead,
+                -- A stamp past receipt shows the PC's clock is at least that far ahead, so a
+                -- pick counts only if it was served that much earlier than receipt.
+                CASE WHEN g.t_ms >= (g.received_at + 1) * 1000
+                THEN 2 * g.received_at * 1000 - g.t_ms
+                ELSE min(g.t_ms,g.received_at * 1000) END AS cutoff_ms,l.*
              FROM {sources}
              LEFT JOIN event_offer_links l ON o.offer_id=l.offer_id
              WHERE o.side='buy' AND o.placed_ts IS NOT NULL {where_sql}"
@@ -160,15 +164,24 @@ fn write_links(
         }
         let item = offer.int("item_id");
         let price = offer.int("price");
-        let cutoff = offer["forecast_cutoff_ms"].as_i64();
-        let coverage = cutoff.and(coverage);
-        let shown = many(
+        let cutoff = offer["cutoff_ms"].as_i64();
+        // On a fast clock the order of pick and buy is only bounded: link the pick, inherit no
+        // forecast (row 206), and never claim that nothing was shown.
+        let ahead = offer.int("pc_ahead") != 0;
+        let coverage = coverage.filter(|_| !ahead);
+        let mut shown = many(
             conn,
             &show_sql,
             named_params! {
                 ":placed":placed,":start":start,":item":item,":forecast_cutoff_ms":cutoff
             },
         )?;
+        if ahead {
+            for row in &mut shown {
+                row["forecast_json"] = Value::Null;
+                row["expected_sold_qty"] = Value::Null;
+            }
+        }
         let canonical = shown.iter().filter(|r| r["record_only"].is_null());
         let mut link = link_buy(item, price, placed, canonical, coverage);
         let all = link_buy(item, price, placed, &shown, coverage);
