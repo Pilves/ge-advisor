@@ -180,3 +180,71 @@ fn hold_deadline_cannot_overrule_an_intraday_cut() {
     assert_eq!(hold["why"], "12.5% under its 24 h price");
     assert_eq!(hold["deadline"], 500);
 }
+
+/// Done for today, opened again three hours after an overnight bid was placed.
+fn reopened_night_call(later: i64) -> Result<Value> {
+    let at = 1_794_920_400i64;
+    let item = 4151;
+    let cfg = Config::default();
+    let params = settings::load_params("session");
+    let conn = db::connect(":memory:")?;
+    db::migrate(&conn)?;
+    conn.execute(
+        "INSERT INTO items(item_id,name,members,buy_limit,updated_at) VALUES(?,'Whip',1,70,?)",
+        [item, at],
+    )?;
+    let card = Candidate {
+        item_id: item,
+        passed: true,
+        selected: true,
+        bid: Some(976),
+        ask: Some(1100),
+        qty: 40,
+        numbers: serde_json::from_value(json!({"capture":0.05,"expected_completed_qty":12.5}))?,
+        ..Default::default()
+    };
+    offer_ledger::persist_recommendations(
+        &conn,
+        &[card],
+        at - 120,
+        "overnight",
+        Some(at + 8 * 3600),
+        None,
+        Some(at - 122),
+        Some((at - 120) * 1000),
+    )?;
+    let mut slots = (0..8)
+        .map(|i| json!({"state":"EMPTY","slot":i,"item_id":0,"price":0,"qty":0,"filled":0,"spent":0,"seen":true}))
+        .collect::<Vec<_>>();
+    let mut board = json!({"saved_at":at-10,"logged_in":true,"bank_seen":at-10,"bank_loaded":true,
+        "inventory_loaded":true,"ge_loaded":true,"bank_cash":0,"inventory_cash":0,
+        "inventory":[],"slots":slots});
+    ge_bridge::save(&conn, &board, at - 10, None)?;
+    slots[0] = json!({"state":"BUYING","slot":0,"item_id":item,"price":976,"qty":40,
+        "filled":0,"spent":0,"seen":true});
+    board["slots"] = json!(slots);
+    board["saved_at"] = json!(at + 5);
+    ge_bridge::save(&conn, &board, at + 5, None)?;
+    let events = json!([{"t":at*1000,"type":"placed","side":"buy","state":"BUYING",
+        "slot":0,"itemId":item,"price":976,"total":40,"done":0,"spent":0}]);
+    let packet = json!({"from":0,"to":100,"anchor":"ab".repeat(32),"eof":true,
+        "read_at":(at+5)*1000,"skipped":0,"events":events});
+    ge_events::save(&conn, &packet, at + 5, None)?;
+    let now = at + later;
+    board["saved_at"] = json!(now);
+    board["bank_seen"] = json!(now);
+    ge_bridge::save(&conn, &board, now, None)?;
+    let query = serde_json::from_value(json!({}))?;
+    let c = Cockpit::new(&conn, &cfg, now, &query, &params, None)?;
+    Ok(c.end_of_session()?["open_buys"][0]["call"].clone())
+}
+
+#[test]
+fn reopening_the_night_plan_keeps_a_bid_while_its_own_window_runs() -> Result<()> {
+    let call = reopened_night_call(3 * 3600)?;
+    assert_eq!(call["action"], "leave", "{call}");
+    // Once its window has ended the current rule judges it: no market here, so no bid.
+    let call = reopened_night_call(9 * 3600)?;
+    assert_eq!(call["action"], "cancel", "{call}");
+    Ok(())
+}

@@ -860,10 +860,7 @@ impl Cockpit<'_> {
                 p.play_end_h, &self.cfg.display_tz).map_err(|e| Error::Invalid(e.into()))?;
             let mut night = json!({"budget":budget, "schedule":schedule, "until":self.until()?,
                 "holds":self.holds()?});
-            if budget["source"] == "live" && !self.ge.yes("total_cash_known") {
-                extend(&mut night, json!({"rows":[], "meta":{}, "dips":[], "spare":0, "bank_unknown":true}));
-                return Ok(night);
-            }
+            let bank_unknown = budget["source"] == "live" && !self.ge.yes("total_cash_known");
             let (cands, meta) = screener::run_screen(self.conn, self.now, self.cfg, &p, &ctx,
                 "overnight", &self.ignored)?;
             let rows: Vec<_> = cands.iter().filter(|c| c.passed && c.selected).cloned().collect();
@@ -875,7 +872,7 @@ impl Cockpit<'_> {
             extend(&mut night, json!({
                 "ctx":ctx, "rows":rows, "order":positions(&cands, &rows), "meta":meta,
                 "dips":dips, "dips_total":dips_total, "spare":(slots - rows.len() as i64).max(0),
-                "bank_unknown":false,
+                "bank_unknown":bank_unknown,
             }));
             Ok(night)
         })

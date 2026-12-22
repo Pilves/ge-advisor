@@ -279,7 +279,7 @@ fn an_hourly_test_arm_changes_quotes_without_mutating_the_control_or_its_rank() 
 }
 
 #[test]
-fn unconfirmed_bank_blocks_the_night_budget_and_keeps_the_schedule() -> Result<()> {
+fn unconfirmed_bank_plans_the_night_from_carried_coins_and_says_so() -> Result<()> {
     let (_dir, cfg, conn) = market()?;
     save_board(&conn, &cfg, 0, 500_000)?;
     conn.execute(
@@ -291,8 +291,8 @@ fn unconfirmed_bank_blocks_the_night_budget_and_keeps_the_schedule() -> Result<(
     let c = Cockpit::new(&conn, &cfg, NOW, &q, &p, None)?;
     let night = c.night()?;
     assert!(night.yes("bank_unknown"));
-    assert!(night.list("rows").is_empty());
-    assert!(night.list("dips").is_empty());
+    assert_eq!(night["ctx"]["liquid"], 500_000, "{night}");
+    assert_eq!(night["ctx"]["bankroll"], 500_000);
     assert_eq!(night["schedule"]["buy_end_at"], NOW + 8 * 3600);
     assert!(night["until"].as_i64().unwrap() > night["schedule"]["sell_end_at"].as_i64().unwrap());
     assert!(!c.plan_rows()?.is_empty());

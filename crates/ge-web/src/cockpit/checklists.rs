@@ -425,7 +425,8 @@ impl Cockpit<'_> {
             let original = self.slot_offers()?.get(&offer_key(e)).filter(|link| {
                 matches!(link["mode"].as_str(), Some("overnight" | "night_dip"))
                     && link["status"] == "app"
-                    && link["window_end_ts"] == schedule.buy_end_at
+                    // its own window, not this plan's: the plan opened later ends later
+                    && link["window_end_ts"].as_i64().is_some_and(|t| t > self.now)
                     && link["rec_bid"] == e["price"]
             });
             groups

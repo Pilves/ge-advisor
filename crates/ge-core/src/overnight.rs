@@ -69,7 +69,11 @@ pub fn execution_schedule(
             .to_timestamp(end_day.at((end_h % 24) as i8, 0, 0, 0))
             .map_err(|_| OUT_OF_RANGE)?
             .as_second();
-        if end > back && end > start {
+        // What is left of an interval already running must still hold a whole clock
+        // hour: the night rule backtests those, and with none every item fails.
+        let part_holds_an_hour =
+            back <= start || !window_hours(back, (end - back) as f64 / HOUR as f64).is_empty();
+        if end > back && end > start && part_holds_an_hour {
             return Ok(ExecutionSchedule {
                 decision_at: now,
                 buy_end_at: back,
@@ -109,5 +113,27 @@ mod tests {
         assert!(window_hours(HOUR - 1, 1.0).is_empty());
         assert_eq!(window_hours(HOUR - 1, 1.25), [HOUR]);
         assert!(execution_schedule(0, 1.0, 24, 1, "UTC").is_err());
+    }
+
+    /// The night rule backtests whole clock hours of the sell window.
+    #[test]
+    fn the_sell_window_always_holds_a_whole_hour() {
+        let tz = "Europe/Tallinn";
+        // Eight hours on from 14:00:00 is 22:00, the last start that leaves one.
+        for (now, days_later) in [
+            ("2026-11-17T12:00:00Z", 0),
+            ("2026-11-17T12:00:01Z", 1),
+            ("2026-11-17T12:59:59Z", 1),
+            ("2026-11-17T13:00:00Z", 1),
+        ] {
+            let s = execution_schedule(utc(now), 8.0, 18, 23, tz).unwrap();
+            let hours = (s.sell_end_at - s.sell_start_at) as f64 / HOUR as f64;
+            assert!(!window_hours(s.sell_start_at, hours).is_empty(), "{now}");
+            assert_eq!(
+                (s.sell_end_at - utc("2026-11-17T21:00:00Z")) / 86400,
+                days_later,
+                "{now}"
+            );
+        }
     }
 }

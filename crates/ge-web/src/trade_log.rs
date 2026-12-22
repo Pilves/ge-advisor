@@ -172,12 +172,12 @@ fn cash_context(ge: Option<&Value>, now: i64, cfg: &Config, mode: &str) -> Resul
     let cash = match ge {
         None => settings::DEFAULT_OPENING_LIQUID,
         Some(ge) if !ge.yes("cash_known") => 0,
-        Some(ge) if mode != "overnight" => ge.int("inventory_cash"),
-        Some(ge) if ge.yes("total_cash_known") => ge
+        Some(ge) if mode == "overnight" && ge.yes("total_cash_known") => ge
             .int("inventory_cash")
             .checked_add(ge.int("bank_cash"))
             .ok_or(Error::Overflow)?,
-        Some(_) => 0,
+        // With the bank unseen, carried coins are a safe minimum for any plan.
+        Some(ge) => ge.int("inventory_cash"),
     };
     Ok(Context {
         now,
