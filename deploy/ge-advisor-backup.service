@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily verified backup of the ge-advisor accounts and market
+
+[Service]
+Type=oneshot
+UMask=0077
+Nice=10
+ExecStart=%h/.local/bin/ge-advisor-backup
+TimeoutStartSec=30min

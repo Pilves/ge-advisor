@@ -170,3 +170,24 @@ in place because it supports both release formats.
 If an incompatible schema also requires the previous backup, use `~/.local/bin/ge-advisor-update rollback --restore-data`. This explicitly returns the **visible state** to the backup timestamp. The updater restores into a new named volume and prints the volume retaining all newer writes. Preserving that volume permits separate recovery of later activity. Manually starting Compose after this operation requires the selected volume from `~/.local/share/ge-advisor/releases/volume`. The updater always picks it up on its own.
 
 Run `~/.local/bin/ge-advisor-update resume` when both services are healthy and the intended revision is on main. The command rechecks both services and waits for a new successful `/latest` poll from a running Rust writer before lifting the pause. It then retries the current head. Manual invocations should use the same environment as the unit if its settings were customized. `previous.json` inside the private release directory records the previous image, volume and backup path. The latest three complete predeployment backups are retained; the updater never removes data volumes. Existing backups elsewhere are unaffected. If a feed outage holds `/healthz` at HTTP 503, investigate the feed and inspect both local services before resuming.
+
+## Backup
+
+Every night at 05:20 `ge-advisor-backup.timer` makes a verified copy of all accounts and the
+market with the running image's own `backup create`, and keeps the newest three in
+`~/.local/share/ge-advisor/backups/daily/`. They are on the same disk as the live data, so they
+help against a mistake or a damaged file, not against a lost disk.
+
+```sh
+install -Dm755 deploy/backup.sh "$HOME/.local/bin/ge-advisor-backup"
+install -Dm644 -t "$HOME/.config/systemd/user" deploy/ge-advisor-backup.service deploy/ge-advisor-backup.timer
+systemctl --user daemon-reload && systemctl --user enable --now ge-advisor-backup.timer
+```
+
+To restore a copy, use a new empty volume, never the live one:
+
+```sh
+docker volume create ge-restore
+docker run --rm --network=none --user=0 -e GE_DB_PATH=/data/ge-advisor.db -v ge-restore:/data \
+  -v "$HOME/.local/share/ge-advisor/backups/daily/<copy>:/backup:ro" <image> backup restore /backup/set --owner 10001:10001
+```
