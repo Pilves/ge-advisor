@@ -8,7 +8,7 @@ use std::{
 pub use crate::links::{link_buys, reconcile_sampled_buys};
 use crate::{
     Error, Result, allowance_events,
-    event_ledger::{self, Changes, Context, State, VERSION},
+    event_ledger::{self, Changes, Context, RULES, State, VERSION},
     ge_bridge,
     wire::{
         Fields, between, ensure, exact_keys, exists, immediate, many, one, setting, sorted_compact,
@@ -391,14 +391,15 @@ fn move_cursor(
 /// step fails, the old fold and its links stay together for the next retry.
 pub fn refresh(conn: &Connection, now: Option<i64>) -> Result<bool> {
     immediate(conn, |conn| {
-        let version: Option<(i64, i64, i64)> = conn
+        let version: Option<((i64, i64), i64, i64)> = conn
             .query_row(
-                "SELECT version,last_event_id,last_t_ms FROM event_ledger_state WHERE id=1",
+                "SELECT version,last_event_id,last_t_ms,coalesce(json_extract(state_json,'$.rules'),0)
+                 FROM event_ledger_state WHERE id=1",
                 [],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                |r| Ok(((r.get(0)?, r.get(3)?), r.get(1)?, r.get(2)?)),
             )
             .optional()?;
-        let rebuilt = if let Some((VERSION, last_id, last_t)) = version {
+        let rebuilt = if let Some(((VERSION, RULES), last_id, last_t)) = version {
             let first: Option<i64> = conn.query_row(
                 "SELECT min(t_ms) FROM ge_bridge_events WHERE event_id>?",
                 [last_id],
@@ -721,7 +722,8 @@ pub fn unconfirmed_buys(
         0
     };
     let mut stmt=conn.prepare_cached(
-        "SELECT g.slot,g.t_ms,json_extract(g.body,'$.itemId'),g.type,o.ended_ts,o.cleared_ts
+        "SELECT g.slot,g.t_ms,json_extract(g.body,'$.itemId'),g.type,o.ended_ts,o.cleared_ts,
+           o.offer_id IS NULL AND g.event_id<=(SELECT last_event_id FROM event_ledger_state WHERE id=1)
          FROM ge_bridge_events g LEFT JOIN event_offers o ON o.offer_id=g.event_id
          WHERE g.t_ms>=? AND g.type IN ('placed','fill','completed','cancelled','collected','cleared')
          AND json_extract(g.body,'$.side')='buy' AND g.received_at<=?")?;
@@ -733,7 +735,9 @@ pub fn unconfirmed_buys(
         if newer {
             result.changed.insert(slot);
         }
-        if row.get::<_, String>(3)? != "placed" {
+        // A folded "placed" without an order row is another PC's sighting of an order that has
+        // its own row, under the event that placed it.
+        if row.get::<_, String>(3)? != "placed" || row.get::<_, Option<bool>>(6)? == Some(true) {
             continue;
         }
         result.waiting |= ts >= pocket;

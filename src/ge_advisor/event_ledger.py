@@ -31,6 +31,8 @@ from ge_advisor.offer_ledger import EXPOSURE_INTERVAL_S, _share, average_price
 
 # Bump when the derivation changes: stored state of another version is rebuilt from the events.
 VERSION = 6  # 6: a GE-bought bond's unobserved conversion fee leaves resale profit unknown
+# Rules added inside version 6: a state folded without them is folded again from the events, once.
+RULES = 1
 # A buy counts as placed from a recommendation shown this long before it (R4's window).
 LINK_LOOKBACK_S = 30 * 60
 # ...at a price within max(2 gp, 0.5% of the shown bid) of it: a buy placed a few gp over the
@@ -66,11 +68,15 @@ class State:
     lots: dict[int, list[dict]] = field(default_factory=dict)
     notes: dict[str, int] = field(default_factory=dict)
     forgotten: list[dict] = field(default_factory=list)
+    # Orders closed by another PC's stale memory of their slot, until the slot's next event.
+    stale: dict[int, dict] = field(default_factory=dict)
+    rules: int = RULES
 
     def to_dict(self) -> dict:
         data = asdict(self)
         data["slots"] = {str(k): v for k, v in self.slots.items()}
         data["lots"] = {str(k): v for k, v in self.lots.items() if v}
+        data["stale"] = {str(k): v for k, v in self.stale.items()}
         return data
 
     @classmethod
@@ -78,6 +84,8 @@ class State:
         data = dict(data)
         data["slots"] = {int(k): v for k, v in data["slots"].items()}
         data["lots"] = {int(k): v for k, v in data["lots"].items()}
+        data["stale"] = {int(k): v for k, v in data.get("stale", {}).items()}
+        data.setdefault("rules", 0)
         return cls(**data)
 
 
@@ -143,11 +151,27 @@ def _apply(st: State, ch: Changes, event_id: int, e: dict, ctx: Context) -> None
     if kind != "baseline":
         st.trading = True
     t, slot = e["t"], e["slot"]
+    offline = bool(e.get("offline"))
+    # A stale clear is undone only by the slot's very next event sighting the same order.
+    cleared = st.stale.pop(slot, None)
+    if (
+        cleared is not None
+        and kind == "placed"
+        and offline
+        and slot not in st.slots
+        and _continues(cleared, e)
+    ):
+        cleared.update(unobserved=False, cleared_t=None)
+        st.slots[slot] = cleared
+        _note(st, "seen_by_two_pcs")
     offer = st.slots.get(slot)
-    if offer is not None and (kind == "placed" or not _continues(offer, e)):
+    # A "placed" found at a login can be the order that another PC has followed.
+    if offer is not None and ((kind == "placed" and not offline) or not _continues(offer, e)):
         # The slot moved on without the log showing this offer leave it.
         offer["unobserved"] = True
         _close(st, ch, offer, t)
+        if kind == "cleared" and e.get("unobserved"):
+            st.stale[slot] = offer
         offer = None
     own_qty = e["qty"] if kind == "fill" else 0
     own_gp = e["gp"] if kind == "fill" else 0
@@ -182,18 +206,26 @@ def _apply(st: State, ch: Changes, event_id: int, e: dict, ctx: Context) -> None
         own_qty, own_gp = e["done"] - offer["done"], e["spent"] - offer["spent"]
         gap_qty = gap_gp = 0
     if gap_qty > 0:
-        _fill(st, ch, ctx, offer, event_id, gap_qty, gap_gp, t, offer["last_t"], "gap")
+        # A "placed" gets here only as a second sighting of an order: it filled while no PC was
+        # watching.
+        basis = "offline" if kind == "placed" else "gap"
+        _fill(st, ch, ctx, offer, event_id, gap_qty, gap_gp, t, offer["last_t"], basis)
     elif gap_gp > 0:
         _note(st, "spend_without_fill")
     if own_qty > 0:
-        offline = bool(e.get("offline"))
         low = e.get("since") if offline else None
+        if low is not None:
+            # Another PC may have seen the order after this one logged out.
+            low = max(low, offer.get("seen_t", low))
         _fill(
             st, ch, ctx, offer, event_id, own_qty, own_gp, t, low, "offline" if offline else "exact"
         )
     offer["done"], offer["spent"] = e["done"], e["spent"]
     offer["last_t"] = t
-    if kind in ("completed", "cancelled"):
+    if not offline:
+        offer["seen_t"] = t
+    # What a PC finds at its login does not move an end that another PC saw happen.
+    if kind in ("completed", "cancelled") and not (offline and offer["ended"]):
         offer["ended"], offer["ended_t"] = kind, t
     if kind == "cleared":
         offer["unobserved"] = offer["unobserved"] or bool(e.get("unobserved"))

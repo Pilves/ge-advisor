@@ -18,6 +18,7 @@ from typing import NamedTuple
 from ge_advisor import allowance_events, ge_bridge, offer_ledger, reference_data
 from ge_advisor.event_ledger import (
     LINK_LOOKBACK_S,
+    RULES,
     VERSION,
     Changes,
     Context,
@@ -339,9 +340,11 @@ def refresh(conn: sqlite3.Connection, *, now: int | None = None) -> bool:
 
 def _refresh(conn: sqlite3.Connection) -> bool:
     row = conn.execute(
-        "SELECT version, last_event_id, last_t_ms FROM event_ledger_state WHERE id=1"
+        "SELECT version, last_event_id, last_t_ms, "
+        "coalesce(json_extract(state_json, '$.rules'), 0) AS rules "
+        "FROM event_ledger_state WHERE id=1"
     ).fetchone()
-    if row is None or row["version"] != VERSION:
+    if row is None or (row["version"], row["rules"]) != (VERSION, RULES):
         _rebuild(conn)
         return True
     new = conn.execute(
@@ -784,7 +787,9 @@ def unconfirmed_buys(conn: sqlite3.Connection, snapshot: dict | None, now: int) 
     items, slots, changed = set(), set(), set()
     waiting = False
     events = conn.execute(
-        "SELECT g.slot,g.t_ms,json_extract(g.body,'$.itemId'),g.type,o.ended_ts,o.cleared_ts "
+        "SELECT g.slot,g.t_ms,json_extract(g.body,'$.itemId'),g.type,o.ended_ts,o.cleared_ts,"
+        "o.offer_id IS NULL AND g.event_id<="
+        "(SELECT last_event_id FROM event_ledger_state WHERE id=1) "
         "FROM ge_bridge_events g LEFT JOIN event_offers o ON o.offer_id=g.event_id "
         "WHERE g.t_ms>=? AND g.type IN "
         "('placed','fill','completed','cancelled','collected','cleared') "
@@ -792,12 +797,14 @@ def unconfirmed_buys(conn: sqlite3.Connection, snapshot: dict | None, now: int) 
         "AND g.received_at<=?",
         (since * 1000, now),
     )
-    for slot, ms, item, kind, ended, cleared in events:
+    for slot, ms, item, kind, ended, cleared, merged in events:
         ts = ms // 1000
         newer_slot = ts >= sighted.get(slot, 0)
         if newer_slot:
             changed.add(slot)
-        if kind != "placed":
+        # A folded "placed" without an order row is another PC's sighting of an order that has
+        # its own row, under the event that placed it.
+        if kind != "placed" or merged:
             continue
         waiting |= ts >= pocket
         if newer_slot:

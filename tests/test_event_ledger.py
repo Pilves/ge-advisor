@@ -2,7 +2,7 @@
 
 import json
 
-from ge_advisor import event_ledger
+from ge_advisor import db, event_ledger, ge_events
 from ge_advisor.event_ledger import Context, State, fold
 
 T0 = 1_794_906_000_000  # ms; 2026-11-17T09:00Z
@@ -618,3 +618,77 @@ def test_two_arms_showing_the_same_price_leave_a_buy_out_of_the_test():
     rows = [shown(-30, rec_id=1), shown(-30, rec_id=2, bid_arm="plus1", bid_ref=999.4)]
     got = link(1_000, rows)
     assert (got["rec_id"], got["bid_arm"], got["bid_test"]) == (1, "plus1", 1)
+
+
+def two_pcs():
+    """A buy of 100: forty units seen by PC A, the other sixty by PC B, then A logs in again."""
+    order = Offer(0, "buy", ITEM, 100, 100)
+    away = {"offline": True, "since": T0 + 500_000}
+    a = [order.placed(1_000), order.fill(2_000, 40, 4_000)]
+    b = [
+        {**order.event("placed", 9_000), **away},
+        {**order.event("fill", 9_000, qty=40, gp=4_000), **away},
+        order.fill(9_500, 60, 6_000),
+        order.completed(9_500),
+        order.cleared(9_600),
+    ]
+    stale = {**b[0], "type": "cleared", "t": T0 + 20_000_000, "unobserved": True}
+    return a + b + [stale]
+
+
+def test_an_order_seen_by_two_pcs_is_bought_once():
+    state, changes = run(two_pcs())
+    assert len(changes.offers) == 1
+    assert sum(fill["qty"] for fill in changes.fills) == 100
+    assert lots(state, ITEM) == [(40, 4_000), (60, 6_000)]
+
+
+def test_what_another_pc_reports_does_not_move_a_known_end():
+    order = Offer(0, "buy", ITEM, 100, 100)
+    a = [order.placed(1_000), order.fill(2_000, 100, 10_000), order.completed(2_000)]
+    away = {"offline": True, "since": T0 + 500_000}
+    b = [{**order.event(kind, 30_000), **away} for kind in ("placed", "completed")]
+    _, changes = run(a + b)
+    assert changes.offers[1]["ended_ts"] == (T0 + 2_000_000) // 1000
+
+
+def test_a_merged_sighting_does_not_leave_a_finished_buy_waiting():
+    conn = db.connect(":memory:")
+    db.migrate(conn)
+    conn.execute("INSERT INTO items(item_id,name,members,updated_at) VALUES (?,'x',1,0)", (ITEM,))
+    order = Offer(0, "buy", ITEM, 100, 100)
+    events = [order.placed(0)]
+    events.append({**order.event("placed", 9_000), "offline": True, "since": T0})
+    events += [order.fill(9_100, 100, 10_000), order.completed(9_100), order.cleared(9_110)]
+    for e in events:
+        conn.execute(
+            "INSERT INTO ge_bridge_events(t_ms,type,slot,body,received_at) VALUES (?,?,0,?,?)",
+            (e["t"], e["type"], json.dumps(e), e["t"] // 1000),
+        )
+    now = T0 // 1000
+    conn.executemany(
+        "INSERT INTO ge_bridge_buy_slots(slot,episode,state,item_id,price,qty,filled,spent,"
+        "source_at,detected_at) VALUES (?,1,'EMPTY',0,0,0,0,0,?,?)",
+        [(slot, now + 8_000, now + 8_000) for slot in range(8)],
+    )
+    conn.commit()
+    ge_events.rebuild(conn)
+    snapshot = {
+        "saved_at": now + 9_500,
+        "inventory_loaded": True,
+        "logged_in": True,
+        "ge_loaded": False,
+        "slots": [],
+    }
+    waiting = ge_events.unconfirmed_buys(conn, snapshot, now + 9_600)
+    assert waiting.items == set()
+    assert 0 in waiting.changed
+
+
+def test_a_state_keeps_its_new_fields_and_one_without_them_still_loads():
+    state, _ = run(two_pcs()[:2])
+    stored = json.loads(json.dumps(state.to_dict()))
+    assert State.from_dict(stored) == state
+    del stored["rules"], stored["stale"], stored["slots"]["0"]["seen_t"]
+    old = State.from_dict(stored)
+    assert (old.rules, old.stale) == (0, {})

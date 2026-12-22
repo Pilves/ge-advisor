@@ -15,6 +15,8 @@ use crate::{
 };
 
 pub const VERSION: i64 = 6;
+/// Rules added inside version 6: a state folded without them is folded again from the events, once.
+pub const RULES: i64 = 1;
 pub const LINK_LOOKBACK_S: i64 = 30 * 60;
 const SLOT_TYPES: [&str; 7] = [
     "baseline",
@@ -44,6 +46,11 @@ pub struct State {
     pub notes: IndexMap<String, i64>,
     #[serde(default)]
     pub forgotten: Vec<Forgotten>,
+    /// Orders closed by another PC's stale memory of their slot, until the slot's next event.
+    #[serde(default)]
+    pub stale: IndexMap<i64, Offer>,
+    #[serde(default)]
+    pub rules: i64,
 }
 
 impl Default for State {
@@ -57,6 +64,8 @@ impl Default for State {
             lots: IndexMap::new(),
             notes: IndexMap::new(),
             forgotten: Vec::new(),
+            stale: IndexMap::new(),
+            rules: RULES,
         }
     }
 }
@@ -100,6 +109,9 @@ pub struct Offer {
     pub cleared_t: Option<i64>,
     pub unobserved: bool,
     pub opening: bool,
+    /// When a logged-in PC last saw this order. What a PC finds at its login does not count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seen_t: Option<i64>,
 }
 
 impl Offer {
@@ -124,11 +136,13 @@ impl Offer {
             cleared_t: None,
             unobserved: false,
             opening,
+            seen_t: None,
         }
     }
 
+    /// A "placed" found at a login can be the order that another PC has followed.
     fn continues(&self, event: &Value) -> bool {
-        event["type"] != "placed"
+        (event["type"] != "placed" || event.yes("offline"))
             && event["side"] == self.side
             && event["itemId"] == self.item_id
             && event["price"] == self.price
@@ -272,10 +286,24 @@ fn apply(st: &mut State, ch: &mut Changes, id: i64, e: &Value, ctx: &Context<'_>
     let slot = e.int("slot");
     let done = e.int("done");
     let spent = e.int("spent");
+    // A stale clear is undone only by the slot's very next event sighting the same order.
+    if let Some(mut offer) = st.stale.shift_remove(&slot)
+        && kind == "placed"
+        && !st.slots.contains_key(&slot)
+        && offer.continues(e)
+    {
+        offer.unobserved = false;
+        offer.cleared_t = None;
+        st.slots.insert(slot, offer);
+        st.note("seen_by_two_pcs");
+    }
     if st.slots.get(&slot).is_some_and(|offer| !offer.continues(e)) {
         let mut old = st.slots.shift_remove(&slot).unwrap();
         old.unobserved = true;
         old.cleared_t = Some(t);
+        if kind == "cleared" && e.yes("unobserved") {
+            st.stale.insert(slot, old.clone());
+        }
         ch.offers.insert(old.id, old);
     }
     let (mut own_qty, mut own_gp) = if kind == "fill" {
@@ -339,14 +367,20 @@ fn apply(st: &mut State, ch: &mut Changes, id: i64, e: &Value, ctx: &Context<'_>
             gap_gp,
             t,
             Some(offer.last_t),
-            "gap",
+            // A "placed" gets here only as a second sighting of an order: it filled while
+            // no PC was watching.
+            if kind == "placed" { "offline" } else { "gap" },
         )?;
     } else if gap_gp > 0 {
         st.note("spend_without_fill");
     }
     if own_qty > 0 {
         let (low, basis) = if e.yes("offline") {
-            (e["since"].as_i64(), "offline")
+            // Another PC may have seen the order after this one logged out.
+            let since = e["since"]
+                .as_i64()
+                .map(|since| since.max(offer.seen_t.unwrap_or(since)));
+            (since, "offline")
         } else {
             (None, "exact")
         };
@@ -355,7 +389,11 @@ fn apply(st: &mut State, ch: &mut Changes, id: i64, e: &Value, ctx: &Context<'_>
     offer.done = done;
     offer.spent = spent;
     offer.last_t = t;
-    if matches!(kind, "completed" | "cancelled") {
+    if !e.yes("offline") {
+        offer.seen_t = Some(t);
+    }
+    // What a PC finds at its login does not move an end that another PC saw happen.
+    if matches!(kind, "completed" | "cancelled") && !(e.yes("offline") && offer.ended.is_some()) {
         offer.ended = Some(kind.to_owned());
         offer.ended_t = Some(t);
     }

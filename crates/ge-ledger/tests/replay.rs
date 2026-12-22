@@ -187,6 +187,24 @@ fn apply(conn: &Connection, step: &Step) -> Result<Value> {
     Ok(Value::Null)
 }
 
+/// What the fold's state gained after the fixture was recorded (`RULES`). Without it the state
+/// text must still be the Python fold's, byte for byte.
+fn as_recorded(state: &str) -> String {
+    let mut parts = state
+        .strip_suffix(r#", "stale": {}, "rules": 1}"#)
+        .map(|s| format!("{s}}}"))
+        .unwrap_or_else(|| state.to_owned())
+        .split(r#", "seen_t": "#)
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    for part in parts.iter_mut().skip(1) {
+        *part = part
+            .trim_start_matches(|c: char| c.is_ascii_digit())
+            .to_owned();
+    }
+    parts.concat()
+}
+
 fn dump(conn: &Connection, table: &str) -> Result<Vec<Vec<Value>>> {
     let mut stmt = conn.prepare(&format!("SELECT * FROM {table} ORDER BY rowid"))?;
     let count = stmt.column_count();
@@ -199,6 +217,9 @@ fn dump(conn: &Connection, table: &str) -> Result<Vec<Vec<Value>>> {
                 ValueRef::Null => Value::Null,
                 ValueRef::Integer(x) => Value::from(x),
                 ValueRef::Real(x) => Value::from(x),
+                ValueRef::Text(s) if table == "event_ledger_state" => {
+                    Value::from(as_recorded(std::str::from_utf8(s).unwrap()))
+                }
                 ValueRef::Text(s) => Value::from(std::str::from_utf8(s).unwrap()),
                 ValueRef::Blob(_) => panic!("unexpected blob in fixture"),
             });
