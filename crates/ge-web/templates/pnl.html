@@ -216,7 +216,7 @@
     </tbody>
   </table></div>
   {% else %}<p class="panel-body note">No buys placed {{ period_phrase }}.</p>{% endif %}
-  {% if test.on or test.total %}<p class="panel-body note" data-bid-test>Bid placement test: {{ test.total }} of {{ test.target_total }} test buys{% if test.stopped %}, stopped, waiting for your verdict{% elif not test.on %}, off{% endif %}. <a href="/calibration#bid-test">Results on Calibration</a></p>{% endif %}
+  {% if test.on or test.total %}<p class="panel-body note" data-bid-test>Bid placement test: {{ test.total }} of {{ test.target_total }} test buys{% if test.stopped %}, closed{% elif not test.on %}, off{% endif %}. <a href="/calibration#bid-test">Results on Calibration</a></p>{% endif %}
 </section>
 
 {% set plan = r.plan %}

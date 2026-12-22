@@ -107,7 +107,7 @@ class Params:
     overnight_depth: float = 0.05
     # The bid placement test (engine/placement.py, DECISIONS 130): liquid Buy now rows rotate
     # their bid between +1 gp, join and 25 bp under. Off: every row bids +1 gp.
-    bid_experiment: bool = True
+    bid_experiment: bool = False
     # Flip now: weight of the last hour's pace in each side's expected units this session; the
     # rest is the item's median hourly units over the baseline (fill.flow_blend, R20 §4.1). 1 is
     # the last hour alone. R25 replay with joining on (357 decision times, 30M over 8 slots): 0.5

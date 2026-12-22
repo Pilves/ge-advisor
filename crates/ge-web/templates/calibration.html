@@ -34,7 +34,7 @@
 <div class="page">
 <section class="panel" id="bid-test" aria-labelledby="bid-test-h">
   <div class="ph"><h2 id="bid-test-h">Bid placement test</h2><p class="sum">
-  {%- if test.stopped %}<b>{{ 'Target reached' if test.stopped == 'target' else bid_test.MAX_DAYS ~ ' days are up' }}</b>: waiting for your verdict. No arms are assigned; every row bids 1 gp over until you decide.
+  {%- if test.stopped %}<b>{{ 'Target reached' if test.stopped == 'target' else bid_test.MAX_DAYS ~ ' days are up' }}</b>: closed. No arms are assigned; every row bids 1 gp over.
   {%- elif not test.on %}<b>Off</b>: every row bids 1 gp over.
   {%- elif test.started %}<b>Running</b> since {{ test.started|ts }}, day {{ test.day }} of {{ bid_test.MAX_DAYS }} · <b>{{ test.total }}</b> of {{ test.target_total }} test buys
   {%- else %}<b>On</b>: no test row shown yet{% endif %}</p>

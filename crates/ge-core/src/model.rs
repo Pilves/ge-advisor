@@ -185,7 +185,7 @@ impl Default for Params {
             volume_flip_min_units_h: 1000.0,
             volume_flip_min_margin: 0.01,
             overnight_depth: 0.05,
-            bid_experiment: true,
+            bid_experiment: false,
             trailing_flow_weight: 0.5,
             rank_hold_floor_h: 0.5,
             bid_life_min: 0.0,

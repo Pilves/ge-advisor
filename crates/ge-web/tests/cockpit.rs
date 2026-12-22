@@ -219,116 +219,30 @@ fn recorded_bids(conn: &Connection) -> Result<serde_json::Value> {
     )?)
 }
 
+/// The placement test is closed: a new account is shown no test bid, on any row.
 #[tokio::test]
-async fn bid_arms_keep_control_size_and_record_displayed_prices_until_day_14() -> Result<()> {
-    for (id, occupied, bid, qty, arm) in [
-        (WHIP, 7, 1001, 29, Some("plus1")),
-        (4152, 7, 997, 29, Some("deep")),
-        (4153, 7, 1000, 29, Some("join")),
-        (4153, 8, 1000, 40, Some("join")),
-        (4153, 7, 1001, 29, None),
-    ] {
-        let (_dir, cfg, conn) = market()?;
-        if id != WHIP {
-            let writer = db::market_connection(&cfg, false)?;
-            for table in ["items", "latest", "bucket_5m", "bucket_1h"] {
-                writer.execute(
-                    &format!("UPDATE {table} SET item_id=? WHERE item_id=?"),
-                    [id, WHIP],
-                )?;
-            }
-        }
-        save_board(&conn, &cfg, occupied, 30_000)?;
-        let started = if arm.is_none() {
-            let start = NOW - 14 * 86400;
-            bid_test::mark_started(&conn, start)?;
-            start
-        } else {
-            NOW
-        };
-        let html = buy_and_drain(cfg).await?;
-        let row = offer_row(&html, &format!("plan-{id}"));
-        // 30,000 cash funds 29 at the standard bid even when a lower bid would fit 30.
-        // On a full board the smallest open offer releases 40,040 instead.
-        for (label, value) in [("Buy", bid), ("Sell", 1099), ("Qty", qty)] {
-            assert!(
-                row.contains(&format!(r#"data-copy="{value}" data-copy-label="{label}""#)),
-                "{id} {label}"
-            );
-        }
-        let chip = row
-            .split_once(r#"data-bid-arm=""#)
-            .map(|(_, rest)| rest.split('"').next().unwrap());
-        assert_eq!(chip, arm.filter(|a| *a != "plus1"));
-        assert_eq!(
-            row.contains("Bid placement test: this hour the bid is"),
-            chip.is_some()
-        );
-        assert_eq!(
-            html.contains(r##"href="/calibration#bid-test""##),
-            arm.is_some()
-        );
-        assert_eq!(html.contains("<b>Slots full</b>"), occupied == 8);
-        assert!(html.contains("already in Buy now"));
-        assert!(!html.contains(&format!(r#"id="vol-{id}""#)));
-        if arm == Some("deep") {
-            assert!(row.contains(r#"1,099 − 21 tax − 997 = <b class="pos">+81</b>"#));
-            assert!(row.contains(r#"title="28,913 gp""#));
-        }
-        let panel = if occupied == 8 { "next_up" } else { "plan" };
-        assert_eq!(
-            recorded_bids(&conn)?,
-            json!([[id, bid, qty, arm, arm.map(|_| 1000.0), panel, null]])
-        );
-        assert_eq!(bid_test::started(&conn)?, Some(started));
-    }
-    Ok(())
-}
-
-#[tokio::test]
-async fn deep_bids_preserve_rank_and_separate_volume_flips_from_ideas() -> Result<()> {
+async fn a_fresh_account_is_shown_and_records_one_gp_over_on_every_row() -> Result<()> {
     for occupied in [6, 7] {
         let (_dir, cfg, conn) = market()?;
-        // At +1 the new item earns 75 per unit, behind the whip's 77. A deep bid
-        // raises it to 79, so sorting by the price actually shown would invert them.
+        // A second item, which the test's hourly hash would have bid 25 bp under.
         db::market_connection(&cfg, false)?.execute_batch(
             "INSERT INTO items(item_id,name,members,buy_limit,updated_at)
              VALUES (4152,'Test item',1,70,1794906000);
              INSERT INTO bucket_5m SELECT ts,4152,1098.,400,1000.,400 FROM fetch_log WHERE endpoint='5m';
              INSERT INTO bucket_1h SELECT ts,4152,1098.,4800,1000.,4800 FROM fetch_log WHERE endpoint='1h';
-             INSERT INTO latest VALUES (4152,1098,1794916770,1000,1794916780,1794916800);"
+             INSERT INTO latest VALUES (4152,1098,1794916770,1000,1794916780,1794916800);",
         )?;
         save_board(&conn, &cfg, occupied, 100_000)?;
         let html = buy_and_drain(cfg).await?;
-        let volume = offer_row(&html, "vol-4152");
-        assert!(volume.contains(r#"data-copy="997" data-copy-label="Buy""#));
-        assert!(volume.contains(r#"data-copy="70" data-copy-label="Max buy""#));
-        assert!(volume.contains(r#"data-bid-arm="deep""#));
-        let expected = if occupied == 6 {
-            assert!(
-                html.find("id=\"plan-4151\"").unwrap() < html.find("id=\"plan-4152\"").unwrap()
-            );
-            for id in ["plan-4151", "plan-4152"] {
-                assert!(offer_row(&html, id).contains(r#"data-copy="49" data-copy-label="Qty""#));
-            }
-            json!([
-                [4151, 1001, 49, "plus1", 1000.0, "plan", null],
-                [4152, 997, 49, "deep", 1000.0, "plan", null],
-                [4151, 1001, 70, "plus1", 1000.0, "volume_flip", 1],
-                [4152, 997, 70, "deep", 1000.0, "volume_flip", 1]
-            ])
-        } else {
-            assert!(!html.contains("id=\"plan-4152\""));
-            let idea = offer_row(&html, "idea-4152");
-            assert!(idea.contains(r#"data-copy="1001" data-copy-label="Buy""#));
-            assert!(!idea.contains("data-bid-arm"));
-            json!([
-                [4151, 1001, 70, "plus1", 1000.0, "plan", null],
-                [4152, 997, 70, "deep", 1000.0, "volume_flip", null],
-                [4152, 1001, 70, null, null, "idea", 1]
-            ])
-        };
-        assert_eq!(recorded_bids(&conn)?, expected);
+        assert!(!html.contains("data-bid-arm"));
+        assert!(!html.contains("Bid placement test"));
+        assert!(offer_row(&html, "vol-4152").contains(r#"data-copy="1001" data-copy-label="Buy""#));
+        let rows: Vec<serde_json::Value> = serde_json::from_value(recorded_bids(&conn)?)?;
+        assert!(rows.len() >= 3, "{rows:?}");
+        for row in &rows {
+            assert_eq!((&row[1], &row[3]), (&json!(1001), &json!(null)), "{rows:?}");
+        }
+        assert_eq!(bid_test::started(&conn)?, None);
     }
     Ok(())
 }
