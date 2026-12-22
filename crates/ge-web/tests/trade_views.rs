@@ -394,3 +394,61 @@ fn a_fill_made_while_away_is_not_a_fill_just_now() -> Result<()> {
     assert_eq!(bid["last_fill_ts"], Value::Null, "{bid}");
     Ok(())
 }
+
+/// An offer that finished during an absence finished at an unknown time in it.
+#[test]
+fn a_completion_first_seen_after_an_absence_adds_nothing_to_the_fill_share() -> Result<()> {
+    // Sellers trade at 1,000 in every bar, 50 units in five minutes.
+    let watched = fill_share_sample(300)?;
+    assert_eq!(watched["filled"], 1000, "{watched}");
+    let away = fill_share_sample(7 * 3600)?;
+    assert_eq!(away["filled"], 0, "{away}");
+    assert!(away.int("crossing") <= watched.int("crossing"), "{away}");
+    Ok(())
+}
+
+/// The resting sample of a bid seen empty, open and unfilled, then complete `gap` seconds on.
+fn fill_share_sample(gap: i64) -> Result<Value> {
+    use ge_ledger::offer_ledger;
+    let now = 1_794_906_000i64;
+    let last = now - gap;
+    let item = 4151;
+    let conn = db::connect(":memory:")?;
+    db::migrate(&conn)?;
+    conn.execute(
+        "INSERT INTO items(item_id,name,members,buy_limit,updated_at) VALUES(?,'Whip',1,70,?)",
+        [item, now],
+    )?;
+    for i in 1..=(9 * 12) {
+        let ts = now - i * 300;
+        conn.execute(
+            "INSERT INTO bucket_5m VALUES (?,?,1051,50,1000,50)",
+            [ts, item],
+        )?;
+        conn.execute(
+            "INSERT INTO fetch_log VALUES ('5m',?,?,200,1500,0)",
+            [ts, ts + 20],
+        )?;
+    }
+    for (at, filled) in [
+        (last - 120, None),
+        (last - 60, Some(0)),
+        (last, Some(0)),
+        (now, Some(1000)),
+    ] {
+        let mut slots = (0..8)
+            .map(|i| json!({"state":"EMPTY","slot":i,"item_id":0,"price":0,"qty":0,"filled":0,"spent":0,"seen":true}))
+            .collect::<Vec<_>>();
+        if let Some(filled) = filled {
+            let state = if filled == 1000 { "BOUGHT" } else { "BUYING" };
+            slots[0] = json!({"state":state,"slot":0,"item_id":item,"price":1000,"qty":1000,
+                "filled":filled,"spent":filled * 1000,"seen":true});
+        }
+        let board = json!({"saved_at":at,"logged_in":true,"bank_seen":at,"bank_loaded":true,
+            "inventory_loaded":true,"ge_loaded":true,"bank_cash":0,"inventory_cash":0,
+            "inventory":[],"slots":slots});
+        ge_bridge::save(&conn, &board, at, None)?;
+    }
+    let mut samples = offer_ledger::resting_capture_samples(&conn, &Config::default(), now)?;
+    Ok(samples.pop().unwrap_or(Value::Null))
+}

@@ -725,31 +725,41 @@ pub fn resting_capture_samples(conn: &Connection, cfg: &Config, now: i64) -> Res
     )?;
     let mut windows = Vec::new();
     let mut query = conn.prepare_cached(
-        "SELECT qty_delta,interval_high_ts FROM offer_fill_events WHERE lifecycle_id=?
+        "SELECT qty_delta,interval_high_ts,interval_low_ts FROM offer_fill_events WHERE lifecycle_id=?
          ORDER BY interval_high_ts,event_id",
     )?;
     for life in rows {
         let fills = query
             .query_map([life.int("lifecycle_id")], |r| {
-                Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let opened = life.int("opened_max_ts");
         let total = life.int("total_quantity");
         let mut end = life.int("last_observed_ts");
         let mut filled = 0;
-        for &(qty, at) in &fills {
+        for &(qty, at, low) in &fills {
             filled += qty;
             if filled >= total {
-                end = end.min(at);
+                // Completed during an absence: the order was done at some unknown time in
+                // it, so neither that fill nor the market volume of the gap counts.
+                end = end.min(if at - low > FILL_TIME_QUALITY_S {
+                    low
+                } else {
+                    at
+                });
                 break;
             }
         }
         // Instantly completed offers contain no information on resting fills.
         if fills
             .iter()
-            .filter(|(_, t)| *t <= opened)
-            .map(|(q, _)| q)
+            .filter(|(_, t, _)| *t <= opened)
+            .map(|(q, _, _)| q)
             .sum::<i64>()
             >= total
         {
@@ -762,8 +772,8 @@ pub fn resting_capture_samples(conn: &Connection, cfg: &Config, now: i64) -> Res
         }
         let filled = fills
             .iter()
-            .filter(|(_, t)| *t <= end.min(stop))
-            .map(|(q, _)| q)
+            .filter(|(_, t, _)| *t <= end.min(stop))
+            .map(|(q, _, _)| q)
             .sum::<i64>();
         windows.push((life, start, stop, filled));
     }
