@@ -389,6 +389,18 @@ impl Offer<'_> {
                     Some(format!("the placement test has {left} left")),
                 );
             }
+            if self.earn(target).is_none() {
+                // nothing to sell at: a call that can't be judged must not ask for more money
+                why.push(format!("No instant-buys in 30 min, so a raise can't be judged: keep the bid at {} until buyers show.",gp(s.price)));
+                return self.issue(
+                    "hold",
+                    why,
+                    None,
+                    None,
+                    Some(remaining),
+                    Some("no buyer in 30 min".into()),
+                );
+            }
             let need = floor_gp(target, p);
             if let Some(keep) = self.earn(target)
                 && keep < need
@@ -658,4 +670,29 @@ pub fn slot_call(s: &SlotInput) -> Checked<Call> {
         );
     }
     offer.issue("no_trades", vec![quiet], None, None, None, None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bid_with_no_price_to_sell_at_is_not_raised() {
+        // Sellers trade over the bid and nobody has bought for half an hour.
+        let now = 1_794_906_000;
+        let input: SlotInput = serde_json::from_value(serde_json::json!({
+            "item_id": 4151, "side": "buy", "state": "BUYING", "price": 1000, "qty": 100,
+            "filled": 0, "spent": 0, "collected_qty": null, "collected_gp": null,
+            "placed_at": now - 120, "last_fill_at": null, "now": now,
+            "buckets": [{"ts": now - 300, "avg_high": null, "high_vol": 0.0,
+                "avg_low": 1010.0, "low_vol": 50.0}],
+            "latest": null, "stale": false, "unit_cost": null, "held_since": null,
+            "exempt": false, "params": Params::default(), "history": [], "placed_known": true,
+            "quoted_ask": null, "test_until": null, "window_end": null, "relist": false,
+        }))
+        .unwrap();
+        let call = slot_call(&input).unwrap();
+        assert_eq!((call.verdict.as_str(), call.action), ("hold", None));
+        assert!(call.reasons.iter().any(|r| r.contains("can't be judged")));
+    }
 }

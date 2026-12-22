@@ -298,8 +298,9 @@ async fn positions_and_holding_forms_use_the_same_account() -> Result<()> {
 async fn forgetting_requires_fresh_inventory_and_retries_are_harmless() -> Result<()> {
     let site = Site::new()?;
     site.form("/holdings/forget-gone", "item=4151", 409).await;
-    site.json(EVENTS, Some(&batch()), None, 200).await;
-    site.json(BOARD, Some(&board()), None, 200).await;
+    site.json(EVENTS, Some(&cleared_batch(900)), None, 200)
+        .await;
+    site.json(BOARD, Some(&banked_board()), None, 200).await;
     let conn = db::account_connection(&site.cfg)?;
     for _ in 0..2 {
         site.form("/holdings/forget-gone", "item=4151", 204).await;
@@ -355,8 +356,8 @@ async fn holding_post(
 
 async fn two_gone_buys() -> Result<Site> {
     let site = Site::new()?;
-    let mut events = batch();
-    for index in [1, 2] {
+    let mut events = cleared_batch(900);
+    for index in [1, 2, 4, 5] {
         let mut event = events["events"][index].clone();
         event["itemId"] = json!(555);
         event["slot"] = json!(1);
@@ -364,7 +365,7 @@ async fn two_gone_buys() -> Result<Site> {
         events["events"].as_array_mut().unwrap().push(event);
     }
     site.json(EVENTS, Some(&events), None, 200).await;
-    site.json(BOARD, Some(&board()), None, 200).await;
+    site.json(BOARD, Some(&banked_board()), None, 200).await;
     Ok(site)
 }
 
@@ -612,5 +613,178 @@ async fn private_quality_shows_the_last_feed_failure_and_the_live_collector() ->
     ] {
         assert!(pipeline.contains(feed));
     }
+    Ok(())
+}
+
+/// `board()` with an empty bank, seen after anything `cleared_batch(900)` cleared.
+fn banked_board() -> Value {
+    let mut data = board();
+    data["bank"] = json!([]);
+    data
+}
+
+/// `batch()` moved `ago` seconds back, its bid cancelled and the slot cleared a second later.
+fn cleared_batch(ago: i64) -> Value {
+    let mut events = batch();
+    let list = events["events"].as_array_mut().unwrap();
+    for event in list.iter_mut() {
+        event["t"] = json!(event["t"].as_i64().unwrap() - ago * 1000);
+    }
+    let mut cleared = list[2].clone();
+    cleared.as_object_mut().unwrap().remove("qty");
+    cleared.as_object_mut().unwrap().remove("gp");
+    for (kind, state, offset) in [
+        ("cancelled", "CANCELLED_BUY", 1000),
+        ("cleared", "EMPTY", 2000),
+    ] {
+        let mut event = cleared.clone();
+        event["type"] = json!(kind);
+        event["state"] = json!(state);
+        event["t"] = json!(list[2]["t"].as_i64().unwrap() + offset);
+        list.push(event);
+    }
+    events
+}
+
+/// The 5 units collected to the bank: not carried, and `bank` is the last bank view.
+async fn collected_to_bank(ago: i64, bank_seen: i64, bank: Option<Value>) -> Result<Site> {
+    let site = Site::new()?;
+    site.json(EVENTS, Some(&cleared_batch(ago)), None, 200)
+        .await;
+    let mut data = board();
+    data["inventory"] = json!([]);
+    data["bank_seen"] = json!(bank_seen);
+    if let Some(bank) = bank {
+        data["bank"] = bank;
+    }
+    site.json(BOARD, Some(&data), None, 200).await;
+    Ok(site)
+}
+
+/// The Flip page, which lists what Forget offers.
+async fn flip(site: &Site) -> String {
+    let (status, _, text) = site
+        .request("/flip", None, false, "http://testserver", None)
+        .await;
+    assert_eq!(status, 200, "{text}");
+    text
+}
+
+async fn assert_not_offered(site: &Site) -> Result<String> {
+    let page = flip(site).await;
+    assert!(!page.contains("id=\"gone-list\""), "offered to forget");
+    site.form("/holdings/forget-gone", "item=4151", 204).await;
+    site.form("/holdings/forget-gone", "", 204).await;
+    let conn = db::account_connection(&site.cfg)?;
+    assert!(ge_events::forgotten(&conn)?.is_empty(), "route forgot it");
+    Ok(page)
+}
+
+const BANK_UNSEEN: &str = "not in your bag. Open your bank to check";
+
+#[tokio::test]
+async fn a_bank_view_from_before_the_clearing_cannot_prove_a_stack_gone() -> Result<()> {
+    let old = json!([{"item_id":555,"qty":1}]);
+    let site = collected_to_bank(900, NOW - 1200, Some(old)).await?;
+    assert!(assert_not_offered(&site).await?.contains(BANK_UNSEEN));
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_rejected_bank_list_keeps_the_old_time() -> Result<()> {
+    let site = Site::new()?;
+    site.json(EVENTS, Some(&cleared_batch(900)), None, 200)
+        .await;
+    let mut data = board();
+    data["inventory"] = json!([]);
+    data["saved_at"] = json!(NOW - 6);
+    data["bank_seen"] = json!(NOW - 1200);
+    data["bank"] = json!([{"item_id":555,"qty":1}]);
+    site.json(BOARD, Some(&data), None, 200).await;
+    data["saved_at"] = json!(NOW - 5);
+    data["bank_seen"] = json!(NOW - 60);
+    data["bank"] = json!([{"item_id":555,"qty":0}]);
+    site.json(BOARD, Some(&data), None, 200).await;
+    assert_not_offered(&site).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_just_cleared_stack_waits_ten_minutes() -> Result<()> {
+    // Bank view after the clearing, snapshot within a minute of it, the units in neither.
+    let site = collected_to_bank(30, NOW - 6, Some(json!([]))).await?;
+    let page = assert_not_offered(&site).await?;
+    assert!(!page.contains(BANK_UNSEEN));
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_emptied_slot_the_log_has_not_reported_yet_counts_as_just_left() -> Result<()> {
+    let site = Site::new()?;
+    site.json(EVENTS, Some(&batch()), None, 200).await;
+    let mut data = board();
+    data["inventory"] = json!([]);
+    data["bank"] = json!([]);
+    site.json(BOARD, Some(&data), None, 200).await;
+    assert_not_offered(&site).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_true_leftover_is_offered_once_the_bank_has_been_seen() -> Result<()> {
+    let site = collected_to_bank(900, NOW - 60, Some(json!([]))).await?;
+    let page = flip(&site).await;
+    assert!(page.contains("id=\"gone-list\"") && !page.contains(BANK_UNSEEN));
+    site.form("/holdings/forget-gone", "item=4151", 204).await;
+    let conn = db::account_connection(&site.cfg)?;
+    assert_eq!(ge_events::forgotten(&conn)?[0]["dropped"], 5);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_noted_stack_named_as_members_only_is_carried() -> Result<()> {
+    let site = Site::new()?;
+    site.json(EVENTS, Some(&cleared_batch(900)), None, 200)
+        .await;
+    let mut data = board();
+    data["bank"] = json!([]);
+    data["inventory"] = json!([{"item_id":4152,"qty":5,"name":"Whip <sample> (Members)"}]);
+    site.json(BOARD, Some(&data), None, 200).await;
+    assert_not_offered(&site).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_cancelled_sell_still_in_its_slot_is_not_gone() -> Result<()> {
+    let site = Site::new()?;
+    site.json(EVENTS, Some(&cleared_batch(900)), None, 200)
+        .await;
+    let mut data = banked_board();
+    data["inventory"] = json!([]);
+    data["slots"][2] = json!({"slot":2,"state":"CANCELLED_SELL","item_id":4151,"price":130,"qty":5,
+        "filled":0,"spent":0,"seen":true});
+    site.json(BOARD, Some(&data), None, 200).await;
+    assert_not_offered(&site).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_slot_reused_at_another_price_counts_as_just_left() -> Result<()> {
+    let site = Site::new()?;
+    site.json(EVENTS, Some(&batch()), None, 200).await;
+    let mut data = banked_board();
+    data["inventory"] = json!([]);
+    data["slots"][0] = json!({"slot":0,"state":"BUYING","item_id":4151,"price":101,"qty":10,
+        "filled":0,"spent":0,"seen":true});
+    site.json(BOARD, Some(&data), None, 200).await;
+    assert_not_offered(&site).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn without_any_bank_view_nothing_is_offered_and_no_line_asks_for_one() -> Result<()> {
+    let site = collected_to_bank(900, NOW - 60, None).await?;
+    let page = assert_not_offered(&site).await?;
+    assert!(!page.contains(BANK_UNSEEN));
     Ok(())
 }

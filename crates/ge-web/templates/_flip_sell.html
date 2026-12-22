@@ -176,8 +176,12 @@
       bank), each forgettable, and the forgets so far, each restorable. -#}
   {%- set gone_n = holdings.not_carried if holdings and holdings.not_carried else 0 %}
   {%- set forgot = holdings.forgotten if holdings and holdings.forgotten else [] %}
-  {%- if gone_n or forgot %}
+  {%- set unseen = holdings.awaiting_bank|default(0) if holdings else 0 %}
+  {%- if gone_n or forgot or unseen %}
   <div class="holding-watches small" id="gone-buys">
+    {%- if unseen %}
+    <p class="muted">{{ unseen }} bought item{{ ' is' if unseen == 1 else 's are' }} not in your bag. Open your bank to check {{ 'it' if unseen == 1 else 'them' }}.</p>
+    {%- endif %}
     {%- if gone_n %}
     <details id="gone-list"><summary class="muted">{{ gone_n }} tracked buy{{ '' if gone_n == 1 else 's' }} no longer in inventory</summary>
       <p class="muted">Bought, then not carried, listed, in a buy slot or in your last seen bank. Forget what you sold or used while the app did not see it: it leaves your unsold stock with no profit or loss, and Restore brings it back.</p>

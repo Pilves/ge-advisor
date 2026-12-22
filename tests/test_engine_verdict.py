@@ -105,7 +105,8 @@ def test_a_trade_at_or_through_the_price_puts_the_offer_at_market_even_before_pl
 def test_a_recent_fill_wins_over_the_market():
     c = offer(buckets=[b(0, low=1_050)], filled=40, last_fill_at=NOW - 590)
     assert (c.verdict, c.idle_s) == ("filling", 590)
-    assert offer(buckets=[b(0, low=1_050)], filled=40, last_fill_at=NOW - 610).verdict == "behind"
+    old = offer(buckets=[b(0, low=1_050, high=1_100)], filled=40, last_fill_at=NOW - 610)
+    assert old.verdict == "behind"
 
 
 def test_behind_buy_moves_one_gp_past_the_freshest_trade_for_what_is_left():
@@ -131,10 +132,10 @@ def test_at_market_warns_when_the_newest_trade_has_moved_past_the_price():
     assert not any("newest" in r for r in offer(buckets=[b(0, low=1_000)]).reasons)
 
 
-def test_behind_buy_without_exit_evidence_still_moves_but_claims_no_margin():
+def test_behind_buy_without_exit_evidence_holds_and_says_why():
     c = offer(buckets=[b(0, low=1_010)])
-    assert (c.verdict, c.price, c.unit_profit, c.exit_price) == ("behind", 1_011, None, None)
-    assert any("can't be checked" in r for r in c.reasons)
+    assert (c.verdict, c.action, c.price, c.exit_price) == ("hold", None, None, None)
+    assert any("can't be judged" in r for r in c.reasons)
 
 
 def test_chasing_a_bid_that_leaves_too_little_says_cancel():

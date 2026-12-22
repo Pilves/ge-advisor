@@ -614,17 +614,20 @@ pub(super) fn verified_sell(
         || kept != before.list("kept")
         || plans != before.list("hold_plans")
         || gone != before.list("gone_rows")
-        || forgotten != before.list("forgotten");
+        || forgotten != before.list("forgotten")
+        || source["awaiting_bank"] != before["awaiting_bank"];
     let fu_sells = previous
         .list("fu_sells")
         .iter()
         .filter(|r| !watched.contains(&r["slot"].int("item_id")))
         .collect::<Vec<_>>();
-    Ok(
-        json!({"sell_verified":confirmed,"sell_pending":!confirmed&&page,"pending_changed":changed,"sell_ge":latest,
+    let mut out = json!({"sell_verified":confirmed,"sell_pending":!confirmed&&page,"pending_changed":changed,"sell_ge":latest,
         "actions":rows,"action_count":action_count(&rows),"near_high":near_high(&rows),
         "holdings":{"leftovers":leftovers,"banked":banked,"not_carried":not_carried,
             "gone_rows":gone,"forgotten":forgotten,"kept":kept,"hold_plans":plans},
-        "fu_sells":fu_sells}),
-    )
+        "fu_sells":fu_sells});
+    if !source["awaiting_bank"].is_null() && (confirmed || !page) {
+        out["holdings"]["awaiting_bank"] = source["awaiting_bank"].clone();
+    }
+    Ok(out)
 }

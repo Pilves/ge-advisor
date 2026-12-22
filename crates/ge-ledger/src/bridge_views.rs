@@ -16,6 +16,8 @@ use serde_json::{Value, json};
 pub const TRADEABLE_LOOKBACK_S: i64 = 24 * 3600;
 pub const PROFIT_PERIOD_S: i64 = 7 * 86400;
 pub const COINS: [i64; 2] = [995, 13204];
+/// How long a cleared slot settles before its units can be called gone.
+const SETTLE_S: i64 = 600;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Lot {
@@ -159,6 +161,8 @@ fn carried_item(item: &Value, items: &BTreeMap<i64, String>) -> Option<i64> {
     }
     // A noted stack can be one id higher. Require a corroborating item name.
     let actual = item["name"].as_str()?.to_lowercase();
+    // A free world names a members' item "... (Members)".
+    let actual = actual.strip_suffix(" (members)").unwrap_or(&actual);
     let listed = items.get(&(id - 1))?.to_lowercase();
     (!actual.is_empty() && (listed == actual || listed.starts_with(&format!("{actual} ("))))
         .then_some(id - 1)
@@ -174,6 +178,35 @@ fn basis(lots: &[Lot]) -> Result<(i64, Option<i64>)> {
         }
     }
     Ok((count, (count != 0).then_some(cost)))
+}
+
+/// When each item last left a GE slot: its logged clearing, or `seen_at` when the snapshot shows
+/// an offer's slot emptied or reused before the log has said so.
+fn left_slot(conn: &Connection, slots: &[Value], seen_at: i64) -> Result<BTreeMap<i64, i64>> {
+    let mut left = BTreeMap::new();
+    let mut offers =
+        conn.prepare_cached("SELECT item_id,slot,side,cleared_ts,price,total FROM event_offers")?;
+    let mut rows = offers.query([])?;
+    while let Some(row) = rows.next()? {
+        let (item, slot, side): (i64, i64, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
+        let (price, total): (i64, i64) = (row.get(4)?, row.get(5)?);
+        let cleared = row.get::<_, Option<i64>>(3)?.or_else(|| {
+            let held = slots.iter().any(|s| {
+                s.int("slot") == slot
+                    && s.int("item_id") == item
+                    && s.int("price") == price
+                    && s.int("qty") == total
+                    && s.text("state") != "EMPTY"
+                    && BUY_STATES.contains(&s.text("state")) == (side == "buy")
+            });
+            (!held).then_some(seen_at)
+        });
+        if let Some(at) = cleared {
+            let last = left.entry(item).or_insert(at);
+            *last = at.max(*last);
+        }
+    }
+    Ok(left)
 }
 
 pub fn holdings(
@@ -214,12 +247,18 @@ pub fn holdings(
             unrecognised.push(json!({"item_id":item["item_id"],"qty":item["qty"]}));
         }
     }
-    let mut in_buys = BTreeMap::<i64, i64>::new();
-    for slot in slots
-        .iter()
-        .filter(|s| BUY_STATES.contains(&s.text("state")))
-    {
-        *in_buys.entry(slot.int("item_id")).or_default() += slot.int("filled");
+    // Units waiting in a slot: bought and not collected, or a cancelled sell's remainder.
+    let mut in_slots = BTreeMap::<i64, i64>::new();
+    for slot in slots {
+        let state = slot.text("state");
+        let qty = if BUY_STATES.contains(&state) {
+            slot.int("filled")
+        } else if state == "CANCELLED_SELL" {
+            slot.int("qty") - slot.int("filled")
+        } else {
+            continue;
+        };
+        *in_slots.entry(slot.int("item_id")).or_default() += qty;
     }
     let mut banked = BTreeSet::<i64>::new();
     if let Some(bank) = bank_snapshot::load(conn)? {
@@ -228,6 +267,12 @@ pub fn holdings(
     if banked.contains(&UNTRADEABLE_BOND) {
         banked.insert(TRADEABLE_BOND);
     }
+    // Units collected to the bank look gone until the bank is seen again, and the inventory's
+    // own age is unknown, so a clearing has to be some minutes old too.
+    let seen_at = ge.map_or(now, |g| g.int("saved_at"));
+    let left = left_slot(conn, slots, seen_at)?;
+    let bank_at = bank_snapshot::load(conn)?.map(|bank| bank.int("saved_at"));
+    let mut awaiting_bank = 0;
     let mut gone = BTreeMap::new();
     let mut gone_rows = Vec::new();
     for (&id, (_, held, _)) in &split {
@@ -235,7 +280,7 @@ pub fn holdings(
         // though each individual lot passed validation.
         let mut extra = crate::profit::checked(held.iter().map(|lot| i128::from(lot.qty)).sum())?
             - carried.get(&id).copied().unwrap_or_default()
-            - in_buys.get(&id).copied().unwrap_or_default();
+            - in_slots.get(&id).copied().unwrap_or_default();
         if id == TRADEABLE_BOND {
             extra -= inventory
                 .iter()
@@ -244,6 +289,16 @@ pub fn holdings(
                 .sum::<i64>();
         }
         if extra > 0 && !banked.contains(&id) {
+            if let Some(&left) = left.get(&id) {
+                if bank_at.is_none_or(|at| at <= left) {
+                    // Without any bank view yet, "open your bank" may be advice that can't work.
+                    awaiting_bank += i64::from(bank_at.is_some());
+                    continue;
+                }
+                if seen_at - left < SETTLE_S {
+                    continue;
+                }
+            }
             gone.insert(id, extra);
             let (qty, cost) = basis(&take(held, extra, false).0)?;
             gone_rows.push(json!({"item_id":id,"name":name(&names,id),"qty":extra,"cost_gp":cost,"cost_qty":qty}));
@@ -295,10 +350,12 @@ pub fn holdings(
             "in_buy_slot_qty":0,"possibly_sold":false,"name":name(&names,id)}));
     }
     rows.sort_by_key(|r| r.text("name").to_lowercase());
-    Ok(
-        json!({"source":"inventory","inventory_age_s":now-ge.unwrap().int("saved_at"),"rows":rows,
-        "unrecognised":unrecognised,"not_carried":gone.len(),"gone":gone,"gone_rows":gone_rows,"forgotten":forgotten}),
-    )
+    let mut out = json!({"source":"inventory","inventory_age_s":now-ge.unwrap().int("saved_at"),"rows":rows,
+        "unrecognised":unrecognised,"not_carried":gone.len(),"gone":gone,"gone_rows":gone_rows,"forgotten":forgotten});
+    if awaiting_bank > 0 {
+        out["awaiting_bank"] = awaiting_bank.into();
+    }
+    Ok(out)
 }
 
 mod reports;
